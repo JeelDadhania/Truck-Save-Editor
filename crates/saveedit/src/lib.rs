@@ -288,6 +288,8 @@ pub enum Action {
     MaxAllDrivers,
     SetHq { city: String },
     PastePaint { id: String, data: String },
+    HireDriver { id: String, garage: String },
+    FireDriver { id: String },
     MoveVehicle { id: String, garage: String },
     SetCargoSeeds { companies: Vec<String>, mode: String },
     SetJob(JobSpec),
@@ -314,6 +316,8 @@ impl Save {
             Action::MaxAllDrivers => Ok(self.max_all_drivers()),
             Action::SetHq { city } => self.set_hq(city),
             Action::PastePaint { id, data } => self.paste_paint(id, data),
+            Action::HireDriver { id, garage } => self.hire_driver(id, garage),
+            Action::FireDriver { id } => self.fire_driver(id),
             Action::MoveVehicle { id, garage } => self.move_vehicle(id, garage),
             Action::SetCargoSeeds { companies, mode } => self.set_cargo_seeds(companies, mode),
             Action::SetJob(j) => self.set_job(j),
@@ -361,6 +365,10 @@ economy : _nameless.eco {
  garages: 2
  garages[0]: garage.berlin
  garages[1]: garage.paris
+ drivers_offer: 1
+ drivers_offer[0]: _nameless.d1
+ driver_pool: 1
+ driver_pool[0]: _nameless.d2
  visited_cities: 2
  visited_cities[0]: berlin
  visited_cities[1]: paris
@@ -421,6 +429,16 @@ garage : garage.paris {
  vehicles[2]: null
  drivers: 0
  trailers: 0
+}
+driver_ai : _nameless.d2 {
+ adr: 0
+ heavy: 0
+ hometown: ""
+ current_city: ""
+ assigned_truck: null
+ adopted_truck: null
+ assigned_trailer: null
+ adopted_trailer: null
 }
 driver_ai : _nameless.d1 {
  adr: 0
@@ -586,6 +604,10 @@ driver_ai : _nameless.d1 {
         assert_eq!(s.vehicles()[0].chassis, 0.0);
         assert!(s.repair_part("_nameless.t1", "nonsense").is_err());
 
+        // trailer: cargo damage is its own part
+        assert!(s.vehicles()[1].cargo_damage > 0.0);
+        s.repair_part("_nameless.tr1", "cargo").unwrap();
+        assert_eq!(s.vehicles()[1].cargo_damage, 0.0);
         s.set_current("_nameless.tr1").unwrap();
         assert_eq!(s.0.unit("player").unwrap().get("assigned_trailer"), Some("_nameless.tr1"));
         s.set_current("_nameless.t1").unwrap();
@@ -656,6 +678,40 @@ driver_ai : _nameless.d1 {
     }
 
     #[test]
+    fn hire_and_fire() {
+        let mut s = save();
+        let d = s.drivers();
+        assert_eq!((d[0].status, d[1].status), ("offer", "pool"), "offered drivers come before the reserve");
+        s.set_garage_size("garage.paris", 3).unwrap();
+        s.hire_driver("_nameless.d1", "garage.paris").unwrap();
+        assert!(s.drivers()[0].hired);
+        assert_eq!(s.0.unit("economy").unwrap().get("drivers_offer"), Some("0"));
+        assert_eq!(s.0.unit("player").unwrap().array("drivers"), vec!["_nameless.d1"]);
+        assert_eq!(s.0.unit_by_name("garage.paris").unwrap().array("drivers")[0], "_nameless.d1");
+        let dr = s.0.unit_by_name("_nameless.d1").unwrap();
+        assert_eq!((dr.get("hometown"), dr.get("current_city")), (Some("paris"), Some("paris")));
+        assert!(s.hire_driver("_nameless.d1", "garage.paris").is_err(), "already hired");
+        assert!(s.hire_driver("_nameless.d2", "garage.madrid").is_err(), "unowned garage");
+        // the reserve works too, and a full garage refuses
+        for i in 1..5 {
+            s.named_mut("garage.paris").unwrap().set(&format!("drivers[{i}]"), format!("_nameless.x{i}"));
+        }
+        assert!(s.hire_driver("_nameless.d2", "garage.paris").unwrap_err().contains("free driver slot"));
+        s.named_mut("garage.paris").unwrap().set("drivers[4]", "null");
+        s.hire_driver("_nameless.d2", "garage.paris").unwrap();
+        assert_eq!(s.0.unit("economy").unwrap().get("driver_pool"), Some("0"));
+        // fire: back into the pool, slot freed, truck links cleared
+        s.fire_driver("_nameless.d1").unwrap();
+        assert_eq!(s.0.unit("player").unwrap().array("drivers"), vec!["_nameless.d2"]);
+        assert_eq!(s.0.unit_by_name("garage.paris").unwrap().array("drivers")[0], "null");
+        assert_eq!(s.0.unit("economy").unwrap().array("driver_pool"), vec!["_nameless.d1"]);
+        assert_eq!(s.0.unit_by_name("_nameless.d1").unwrap().get("hometown"), Some("\"\""));
+        assert!(s.fire_driver("_nameless.d1").is_err(), "not hired any more");
+        assert!(s.fire_driver("_nameless.t1").is_err(), "not a driver");
+        assert_eq!(sii::parse(&s.0.to_text()).unwrap(), s.0);
+    }
+
+    #[test]
     fn cfg_edit() {
         let c = "uset g_foo \"1\"
 uset g_save_format \"1\"
@@ -714,6 +770,16 @@ uset g_save_format \"2\"
             }
         }
         println!("ets2 cities visited: {}", s.cities("ETS2").iter().filter(|c| c.visited).count());
+        {
+            let d = s.drivers();
+            println!("driver groups: hired {} offered {} reserve {}", d.iter().filter(|x| x.status == "hired").count(), d.iter().filter(|x| x.status == "offer").count(), d.iter().filter(|x| x.status == "pool").count());
+            if let (Some(o), Some(g)) = (d.iter().find(|x| x.status == "offer"), s.garages().into_iter().find(|g| g.status != 0 && g.drivers < g.capacity)) {
+                s.hire_driver(&o.id, &g.id).unwrap();
+                println!("hired {} into {}; hired now {}", o.name, g.city, s.drivers().iter().filter(|x| x.hired).count());
+                s.fire_driver(&o.id).unwrap();
+                assert_eq!(s.drivers().iter().filter(|x| x.hired).count(), 0);
+            }
+        }
         let vs = s.vehicles();
         let paint = s.copy_paint(&vs[0].id).unwrap();
         println!("paint copy: {} chars: {}", paint.len(), &paint[..paint.len().min(140)]);

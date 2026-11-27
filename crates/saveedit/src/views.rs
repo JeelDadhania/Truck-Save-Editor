@@ -75,6 +75,7 @@ fn model_name(m: &str) -> String {
     m.split('_')
         .map(|t| match t {
             "hiway" => "Hi-Way".into(),
+            "sway" => "S-Way".into(),
             t if t.starts_with("euro") && t.len() > 4 => format!("Euro {}", &t[4..]),
             t if t.chars().all(|c| c.is_ascii_digit()) => t.to_string(),
             t if t.chars().any(|c| c.is_ascii_digit()) && t.chars().any(|c| c.is_ascii_alphabetic()) => {
@@ -326,6 +327,8 @@ pub struct DriverInfo {
     pub name: String,
     pub home: String,
     pub hired: bool,
+    /// "hired", "offer" (shown by recruitment agencies) or "pool" (reserve)
+    pub status: &'static str,
     pub truck: Option<String>,
     pub skills: Vec<(String, i64)>,
 }
@@ -347,6 +350,7 @@ impl Save {
     /// Hired drivers first, then the pool of drivers that can be hired.
     pub fn drivers(&self) -> Vec<DriverInfo> {
         let hired: Vec<&str> = self.player().map(|p| p.array("drivers")).unwrap_or_default();
+        let offered: Vec<&str> = self.economy().map(|e| e.array("drivers_offer")).unwrap_or_default();
         let names = driver_names(self.game_tag());
         let mut out: Vec<DriverInfo> = self
             .0
@@ -368,12 +372,14 @@ impl Save {
                         _ => String::new(),
                     },
                     hired: hired.contains(&u.name.as_str()),
+                    status: if hired.contains(&u.name.as_str()) { "hired" } else if offered.contains(&u.name.as_str()) { "offer" } else { "pool" },
                     truck,
                     skills: SKILLS.iter().map(|k| (k.to_string(), u.get_i64(k).unwrap_or(0))).collect(),
                 }
             })
             .collect();
-        out.sort_by(|a, b| b.hired.cmp(&a.hired).then(a.name.cmp(&b.name)));
+        let rank = |x: &DriverInfo| match x.status { "hired" => 0, "offer" => 1, _ => 2 };
+        out.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.name.cmp(&b.name)));
         out
     }
 }
@@ -397,6 +403,10 @@ pub struct VehicleInfo {
     pub cabin: f32,
     pub chassis: f32,
     pub wheels: f32,
+    /// Trailers: damage to the cargo, what is loaded and how heavy it is.
+    pub cargo_damage: f32,
+    pub cargo: Option<String>,
+    pub cargo_mass: f32,
     pub odometer: i64,
 }
 
@@ -409,6 +419,22 @@ impl Save {
             let rest = path.strip_prefix("/def/vehicle/truck/").or_else(|| path.strip_prefix("/def/vehicle/trailer_owned/"))?;
             rest.strip_suffix("/data.sii").map(String::from)
         })
+    }
+
+    /// What a trailer is carrying, from your current job or the job of the driver who pulls it.
+    fn trailer_cargo(&self, id: &str) -> Option<String> {
+        let job_cargo = |job: &str| -> Option<String> {
+            let c = self.0.unit_by_name(job)?.get("cargo")?;
+            (c != "null" && !c.is_empty()).then(|| market::cargo_display(c))
+        };
+        if let Some(p) = self.player() {
+            if ["assigned_trailer", "my_trailer"].iter().any(|k| p.get(k) == Some(id)) {
+                if let Some(c) = p.get("current_job").and_then(job_cargo) {
+                    return Some(c);
+                }
+            }
+        }
+        self.0.units.iter().filter(|d| d.class == "driver_ai" && ["assigned_trailer", "adopted_trailer"].iter().any(|k| d.get(k) == Some(id))).find_map(|d| d.get("driver_job").and_then(job_cargo))
     }
 
     fn vehicle_info(&self, id: &str, kind: &'static str) -> Option<VehicleInfo> {
@@ -457,6 +483,9 @@ impl Save {
                 let w: Vec<f32> = u.array("wheels_wear").into_iter().map(parse_f32).collect();
                 if w.is_empty() { 0.0 } else { w.iter().sum::<f32>() / w.len() as f32 }
             },
+            cargo_damage: f("cargo_damage"),
+            cargo: if kind == "trailer" { self.trailer_cargo(id) } else { None },
+            cargo_mass: f("cargo_mass"),
             odometer: u.get_i64("odometer").unwrap_or(0),
         })
     }
@@ -520,6 +549,81 @@ impl Save {
         }
         let p = self.economy()?.get("player").map(String::from).ok_or("save has no player")?;
         self.named_mut(&p)?.set("hq_city", city);
+        Ok(())
+    }
+}
+
+impl Save {
+    /// Hire a driver (from the agencies' offer or the reserve pool) into a free driver slot of one of your garages.
+    pub fn hire_driver(&mut self, id: &str, garage: &str) -> Result<()> {
+        if self.0.unit_by_name(id).map(|u| u.class.as_str()) != Some("driver_ai") {
+            return Err("that is not a driver you can hire".into());
+        }
+        let p = self.economy()?.get("player").map(String::from).ok_or("save has no player")?;
+        if self.0.unit_by_name(&p).is_some_and(|p| p.array("drivers").contains(&id)) {
+            return Err("that driver already works for you".into());
+        }
+        let g = self.0.unit_by_name(garage).filter(|g| g.class == "garage").ok_or("no such garage")?;
+        let city_id = g.name.rsplit('.').next().unwrap_or("").to_string();
+        let city = city_name(&city_id);
+        if g.get_i64("status").unwrap_or(0) == 0 {
+            return Err(format!("you do not own a garage in {city}"));
+        }
+        let slots = array_owned(g, "drivers");
+        let slot = slots.iter().position(|x| x == "null").ok_or_else(|| format!("the garage in {city} has no free driver slot"))?;
+        // all checks passed: now change things
+        for key in ["drivers_offer", "driver_pool"] {
+            let e = self.economy_mut()?;
+            let mut a = array_owned(e, key);
+            if let Some(i) = a.iter().position(|x| x == id) {
+                a.remove(i);
+                set_array(e, key, &a);
+            }
+        }
+        let pl = self.named_mut(&p)?;
+        let mut hired = array_owned(pl, "drivers");
+        hired.push(id.to_string());
+        set_array(pl, "drivers", &hired);
+        let g = self.named_mut(garage)?;
+        let mut slots = array_owned(g, "drivers");
+        slots[slot] = id.to_string();
+        set_array(g, "drivers", &slots);
+        let d = self.named_mut(id)?;
+        d.set("hometown", &city_id);
+        d.set("current_city", &city_id);
+        Ok(())
+    }
+
+    /// Dismiss a hired driver: back to the reserve pool, out of the garage slot, no truck.
+    pub fn fire_driver(&mut self, id: &str) -> Result<()> {
+        if self.0.unit_by_name(id).map(|u| u.class.as_str()) != Some("driver_ai") {
+            return Err("you cannot dismiss yourself".into());
+        }
+        let p = self.economy()?.get("player").map(String::from).ok_or("save has no player")?;
+        if !self.0.unit_by_name(&p).is_some_and(|p| p.array("drivers").contains(&id)) {
+            return Err("that driver does not work for you".into());
+        }
+        let pl = self.named_mut(&p)?;
+        let mut hired = array_owned(pl, "drivers");
+        hired.retain(|x| x != id);
+        set_array(pl, "drivers", &hired);
+        for g in self.0.units.iter_mut().filter(|g| g.class == "garage") {
+            let mut a = array_owned(g, "drivers");
+            if let Some(i) = a.iter().position(|x| x == id) {
+                a[i] = "null".into();
+                set_array(g, "drivers", &a);
+            }
+        }
+        let d = self.named_mut(id)?;
+        d.set("hometown", "\"\"");
+        d.set("current_city", "\"\"");
+        for k in ["assigned_truck", "adopted_truck", "assigned_trailer", "adopted_trailer"] {
+            d.set(k, "null");
+        }
+        let e = self.economy_mut()?;
+        let mut pool = array_owned(e, "driver_pool");
+        pool.push(id.to_string());
+        set_array(e, "driver_pool", &pool);
         Ok(())
     }
 }
@@ -620,6 +724,7 @@ mod tests {
         assert_eq!(vehicle_name("man.tgx_2020"), "MAN TGX 2020");
         assert_eq!(vehicle_name("volvo.fh_2024"), "Volvo FH 2024");
         assert_eq!(vehicle_name("iveco.hiway"), "Iveco Hi-Way");
+        assert_eq!(vehicle_name("iveco.sway"), "Iveco S-Way");
         assert_eq!(vehicle_name("mercedes.actros2014"), "Mercedes-Benz Actros 2014");
         assert_eq!(vehicle_name("man.tgx_euro6"), "MAN TGX Euro 6");
         assert_eq!(vehicle_name("krone.dryliner"), "Krone Dryliner");

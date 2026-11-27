@@ -8,8 +8,8 @@ if (!window.__TAURI__) {
     vehicles: [
       { id: "t1", kind: "truck", name: "Scania R 2016", detail: "", plate: "DU BU 232", current: false, garage: "Duisburg", garage_id: "garage.duisburg", driver: null, fuel: 0.99, odometer: 20926, wheels: 0.4, ...wear(0.18, 0.1, 0.25, 0.3) },
       { id: "t2", kind: "truck", name: "Volvo FH 2024", detail: "", plate: "KS KG 79", current: false, garage: "Berlin", garage_id: "garage.berlin", driver: "Adam F.", fuel: 0.72, odometer: 799, wheels: 0.05, ...wear(0.02, 0, 0, 0.05) },
-      { id: "tr1", kind: "trailer", name: "Krone Dryliner", detail: "Dry freighter, 3 axles", plate: "KS TJ 110", current: false, garage: "Duisburg", garage_id: "garage.duisburg", driver: null, fuel: null, odometer: 1112, wheels: 0.1, ...wear(0, 0, 0, 0.22) },
-      { id: "tr2", kind: "trailer", name: "Krone Coolliner", detail: "Refrigerated, 3 axles", plate: "DU PU 937", current: false, garage: null, driver: null, fuel: null, odometer: 0, wheels: 0, ...wear(0, 0, 0, 0) },
+      { id: "tr1", kind: "trailer", name: "Krone Dryliner", detail: "Dry freighter, 3 axles", plate: "KS TJ 110", cargo: "Acid", cargo_mass: 18400, cargo_damage: 0.12, current: false, garage: "Duisburg", garage_id: "garage.duisburg", driver: null, fuel: null, odometer: 1112, wheels: 0.1, ...wear(0, 0, 0, 0.22) },
+      { id: "tr2", kind: "trailer", name: "Krone Coolliner", detail: "Refrigerated, 3 axles", plate: "DU PU 937", cargo: null, cargo_mass: 0, cargo_damage: 0, current: false, garage: null, driver: null, fuel: null, odometer: 0, wheels: 0, ...wear(0, 0, 0, 0) },
     ],
     garages: [
       { id: "garage.berlin", city: "Berlin", code: "D", hq: false, status: 3, size: "Large", capacity: 5, vehicles: 1, drivers: 1, trailers: 0 },
@@ -20,7 +20,7 @@ if (!window.__TAURI__) {
     ],
     drivers: Array.from({ length: 60 }, (_, i) => ({
       id: "driver." + i, name: ["Adam F.", "Agnes D.", "Bronislaw E.", "Ian P.", "Cameron S.", "Richard O."][i % 6] + (i > 5 ? " " + i : ""),
-      home: i % 3 ? ["Berlin", "Paris", "Roma", "Madrid"][i % 4] : "", hired: i === 1, truck: i === 1 ? "Volvo FH 2024" : null,
+      home: i % 3 ? ["Berlin", "Paris", "Roma", "Madrid"][i % 4] : "", hired: i === 1, status: i === 1 ? "hired" : i % 5 === 0 ? "offer" : "pool", truck: i === 1 ? "Volvo FH 2024" : null,
       skills: [["adr", i % 3 ? 0 : 7], ["long_dist", i % 7], ["heavy", i % 5], ["fragile", 0], ["urgent", i % 4], ["mechanical", i % 6]],
     })),
     backups: ["game.sii.backup-1795793000", "game.sii.backup-1795790000"],
@@ -74,10 +74,12 @@ if (!window.__TAURI__) {
         else if (a.do === "set_job") { const c = db.market.companies.find((x) => x.id === a.company); const cg = db.market.cargos.find((x) => x.id === a.cargo); Object.assign(c.offers[a.slot], { empty: false, target: a.target, target_name: a.target, cargo_id: a.cargo, cargo: cg ? cg.name : a.cargo, urgency: a.urgency, distance: a.distance, minutes_left: a.hours * 60 }); }
         else if (a.do === "paste_paint") { /* sample: nothing to change */ }
         else if (a.do === "move_vehicle") { const x = db.vehicles.find((y) => y.id === a.id); const g = db.garages.find((y) => y.id === a.garage); x.garage = g.city; x.garage_id = g.id; }
+        else if (a.do === "hire_driver") { const d = db.drivers.find((x) => x.id === a.id); const g = db.garages.find((x) => x.id === a.garage); Object.assign(d, { hired: true, status: "hired", home: g.city }); g.drivers++; }
+        else if (a.do === "fire_driver") { const d = db.drivers.find((x) => x.id === a.id); Object.assign(d, { hired: false, status: "pool", home: "", truck: null }); }
         else if (a.do === "set_hq") db.overview.hq_city = a.city;
         else if (a.do === "set_colors") db.overview.colors = a.colors;
         else if (a.do === "set_current") db.vehicles.forEach((x) => { if (x.kind === db.vehicles.find((y) => y.id === a.id).kind) x.current = x.id === a.id; });
-        else if (a.do === "repair_part" && v) { const k = { body: "chassis" }[a.part] || a.part; v[k] = 0; }
+        else if (a.do === "repair_part" && v) { const k = { body: "chassis", cargo: "cargo_damage" }[a.part] || a.part; v[k] = 0; }
         else if (a.do === "repair_all") db.vehicles.forEach((x) => Object.assign(x, wear(0, 0, 0, 0), { wheels: 0 }));
         else if (a.do === "repair" && v) Object.assign(v, wear(0, 0, 0, 0), { wheels: 0 });
         else if (a.do === "refuel" && v) v.fuel = 1;

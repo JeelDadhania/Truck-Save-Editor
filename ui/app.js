@@ -360,6 +360,9 @@ function vehicleCard(x) {
       fact("Driver", x.driver || "Nobody", !x.driver),
       fact("Driven", fmtDist(x.odometer))),
     x.kind === "truck" && [bar("Engine", w("engine", x.engine), false, part("engine")), bar("Transmission", w("transmission", x.transmission), false, part("transmission")), bar("Cabin", w("cabin", x.cabin), false, part("cabin"))],
+    x.kind === "trailer" && [
+      h("div", { class: "fact" }, h("span", {}, "Carrying"), h("b", { class: x.cargo || x.cargo_mass ? "" : "dim" }, x.cargo ? `${x.cargo}${x.cargo_mass ? " · " + fmt(Math.round(x.cargo_mass)) + " kg" : ""}` : x.cargo_mass ? fmt(Math.round(x.cargo_mass)) + " kg" : "Empty")),
+      bar("Cargo damage", w("cargo", x.cargo_damage), false, part("cargo"))],
     bar(x.kind === "truck" ? "Chassis" : "Body", w(x.kind === "truck" ? "chassis" : "body", x.chassis), false, part(x.kind === "truck" ? "chassis" : "body")),
     bar("Wheels", w("wheels", x.wheels), false, part("wheels")),
     x.fuel != null && bar("Fuel", x.fuel, true),
@@ -471,20 +474,37 @@ function garagesTab() {
 let drvPage = 0, drvFilter = "", drvView = null;
 function driversTab() {
   const d = cur.data.drivers;
-  const hired = d.filter((x) => x.hired).length;
-  if (drvView === null) drvView = hired ? "hired" : "pool";
+  const count = (st) => d.filter((x) => x.status === st).length;
+  if (drvView === null) drvView = count("hired") ? "hired" : count("offer") ? "offer" : "pool";
   const PER = 20;
   const body = h("tbody", {});
   const pager = h("span", { class: "dim" });
   const segBox = h("div", {});
   const level = (val, isAdr) => (isAdr ? [...val.toString(2)].filter((c) => c === "1").length : Math.min(6, val));
+  // free driver slots per garage, counting hires that are waiting to be saved
+  const freeSlots = () => cur.data.garages.filter((g) => g.status).map((g) => ({ ...g, free: g.capacity - g.drivers - [...pending.values()].flat().filter((a) => a.do === "hire_driver" && a.garage === g.id).length })).filter((g) => g.free > 0);
+  const action = (x) => {
+    const hireQ = pending.get("hire:" + x.id), fireQ = pending.get("fire:" + x.id);
+    if (hireQ) {
+      const g = cur.data.garages.find((y) => y.id === hireQ.garage);
+      return h("span", { class: "pendingnote" }, `Will be hired in ${g?.city}`, h("button", { class: "x", title: "Cancel", onclick: () => { unqueue("hire:" + x.id); draw(); } }, "×"));
+    }
+    if (fireQ) return h("span", { class: "pendingnote" }, "Will be dismissed", h("button", { class: "x", title: "Cancel", onclick: () => { unqueue("fire:" + x.id); draw(); } }, "×"));
+    if (x.hired) return h("button", { class: "ghost small", onclick: () => { queue("fire:" + x.id, { do: "fire_driver", id: x.id }); draw(); } }, "Dismiss");
+    const slots = freeSlots();
+    const sel = h("select", { onchange: () => { if (sel.value) { queue("hire:" + x.id, { do: "hire_driver", id: x.id, garage: sel.value }); draw(); } } },
+      h("option", { value: "" }, slots.length ? "Hire in…" : "No free slot"),
+      slots.map((g) => h("option", { value: g.id }, `${g.city} (${g.free} free)`)));
+    sel.disabled = !slots.length;
+    return sel;
+  };
   const draw = () => {
     const f = drvFilter.toLowerCase();
-    const list = d.filter((x) => (drvView === "all" || (drvView === "hired") === x.hired) && (!f || x.name.toLowerCase().includes(f) || x.home.toLowerCase().includes(f)));
+    const list = d.filter((x) => (drvView === "all" || x.status === drvView) && (!f || x.name.toLowerCase().includes(f) || x.home.toLowerCase().includes(f)));
     const pages = Math.max(1, Math.ceil(list.length / PER));
     drvPage = Math.min(drvPage, pages - 1);
     pager.textContent = `${list.length} drivers · page ${drvPage + 1} of ${pages}`;
-    segBox.replaceChildren(seg([["hired", `Hired (${hired})`], ["pool", `Can be hired (${d.length - hired})`], ["all", `All (${d.length})`]], drvView, (k) => { drvView = k; drvPage = 0; draw(); }));
+    segBox.replaceChildren(seg([["hired", `Hired (${count("hired")})`], ["offer", `Offered by agencies (${count("offer")})`], ["pool", `Reserve (${count("pool")})`], ["all", `All (${d.length})`]], drvView, (k) => { drvView = k; drvPage = 0; draw(); }));
     body.replaceChildren(...list.slice(drvPage * PER, drvPage * PER + PER).map((x) => h("tr", {},
       h("td", { class: "name" }, x.name, x.hired && badge("Hired", "hq")),
       h("td", { class: "dim" }, x.home || "—"),
@@ -496,19 +516,21 @@ function driversTab() {
         const sel = h("select", { onchange: () => queue(`drv:${x.id}:${key}`, { do: "set_driver_skill", id: x.id, key, value: isAdr ? (1 << +sel.value) - 1 : +sel.value }) },
           [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === shownLevel }, n)));
         return h("td", {}, sel);
-      }))));
-    if (!list.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 9 }, hired || drvView !== "hired" ? "No drivers match." : "You have not hired any drivers yet.")));
+      }),
+      h("td", {}, action(x)))));
+    if (!list.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 10 }, drvView === "hired" ? "You have not hired any drivers yet. Pick one from the agencies or the reserve." : "No drivers match.")));
   };
   const search = h("input", { type: "search", class: "search", placeholder: "Search name or home city", value: drvFilter, oninput: () => { drvFilter = search.value; drvPage = 0; draw(); } });
   const step = (n) => () => { drvPage = Math.max(0, drvPage + n); draw(); };
   draw();
   return h("div", {},
-    note("Besides you, the game keeps a pool of drivers that can be hired. You can change the skills of hired drivers and of drivers in the pool. Your own skills are on the Profile tab."),
+    note("Drivers you have hired work for your company. The agencies offer some drivers, and the rest wait in a reserve. You can hire any of them into a garage with a free driver slot, dismiss hired ones, and change anyone's skills. Your own skills are on the Profile tab."),
+    h("p", { class: "explain warn" }, newTag(), " Hiring and dismissing follow how the game stores drivers, but have not been tried in the game yet. Try it on a copy of your save first."),
     h("div", { class: "row" }, segBox, search),
     h("div", { class: "row" },
       h("button", { onclick: () => { queue("drivers_max", { do: "max_all_drivers" }); toast("All drivers set to max skills"); } }, "Max all drivers ", newTag()),
       h("button", { class: "ghost", onclick: step(-1) }, "‹"), h("button", { class: "ghost", onclick: step(1) }, "›"), pager),
-    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Home"), h("th", {}, "Truck"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])))), body));
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Home"), h("th", {}, "Truck"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])), h("th", {}, ""))), body));
 }
 
 async function backupsTab() {

@@ -6,10 +6,10 @@ A fast, modern save editor for **Euro Truck Simulator 2** and **American Truck S
 - Finds your profiles and saves automatically (Steam, non-Steam and any folder you add)
 - Reads text, binary and encrypted saves
 - **Profile:** level, skills (with icons), saved paint colors, money, XP, loan, HQ city, company name and photo
-- **Trucks and trailers:** model, where stored, who drives, per-part repair, refuel, plates, set current, move between garages, copy/paste paint
+- **Trucks and trailers:** model, where stored, who drives, per-part repair, refuel, plates, set current, move between garages, copy/paste paint, trailer cargo and damage
 - **Garages:** buy, upgrade, downgrade, sell, bulk actions
 - **Cities:** visited cities with search and filters
-- **Drivers:** names and skills of hired drivers and the driver pool
+- **Drivers:** names and skills, hire from the agencies or the reserve, dismiss hired drivers
 - **Cargo market:** see offers, reset or randomize a company's cargo
 - **Freight market:** write your own jobs into a company's offers
 - **Profiles:** rename, clone, backups, restore, readable copy of a save

@@ -11,7 +11,7 @@ fn table(text: &'static str) -> HashMap<&'static str, &'static str> {
     text.lines().filter_map(|l| l.split_once(';')).collect()
 }
 
-fn cargo_display(id: &str) -> String {
+pub(crate) fn cargo_display(id: &str) -> String {
     static T: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     let key = id.strip_prefix("cargo.").unwrap_or(id);
     T.get_or_init(|| table(include_str!("../data/cargo_names.csv"))).get(key).map_or_else(|| title_case(key), |v| v.to_string())
