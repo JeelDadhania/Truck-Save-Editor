@@ -35,7 +35,7 @@ aside > h1 { margin: 2px 14px 10px; padding-bottom: 12px; border-bottom: 1px sol
 button { background: var(--brand); color: #fff; font-family: var(--mono); text-transform: uppercase; letter-spacing: .08em; font-size: 11px; font-weight: 500; padding: 9px 16px; }
 button:hover { filter: none; background: #6272c2; }
 button.ghost { background: transparent; color: var(--ink2); border: 1px solid var(--line2); }
-button.ghost:hover { background: var(--card); color: #fff; border-color: var(--brand); }
+button.ghost:hover { background: var(--card); color: var(--text); border-color: var(--brand); }
 button:disabled, button.ghost:disabled { background: transparent; color: var(--faint); border: 1px solid var(--line); opacity: 1; }
 .tab, .segb, .x, .wrench, .phead, .save, .tile { text-transform: none; }
 .tab, .segb { background: none; border: 0; }
@@ -307,3 +307,4 @@ button.tab:hover, button.segb:hover { color: var(--text); }
 .stat small { color: var(--dim); }
 .costrip { display: flex; align-items: center; gap: 10px; padding: 8px 0 0; }
 @media (max-width: 760px) { .banner { grid-template-columns: 1fr; } }
+button.ghost:hover:disabled { background: transparent; color: var(--faint); border-color: var(--line); }
