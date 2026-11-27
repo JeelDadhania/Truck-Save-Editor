@@ -48,11 +48,11 @@ async function open(p, s, btn) {
     $("editor").hidden = false;
     $("crumb").textContent = `${p.game} · ${p.name}`;
     $("title").textContent = s.name;
-    $("money").value = d.money;
-    $("xp").value = d.xp;
+    $("money").value = d.overview.money;
+    $("xp").value = d.overview.xp;
     const box = $("skills");
     box.replaceChildren();
-    for (const [k, v] of d.skills) {
+    for (const [k, v] of d.overview.skills) {
       const l = el("label", "card");
       const i = el("input");
       i.type = "number"; i.min = 0; i.value = v; i.dataset.key = k;
@@ -66,13 +66,13 @@ async function open(p, s, btn) {
 
 $("apply").onclick = async () => {
   if (!current) return;
-  const edit = {
-    money: Math.round(+$("money").value) || 0,
-    xp: Math.round(+$("xp").value) || 0,
-    skills: [...document.querySelectorAll("#skills input")].map((i) => [i.dataset.key, Math.round(+i.value) || 0]),
-  };
+  const actions = [
+    { do: "set_money", value: Math.round(+$("money").value) || 0 },
+    { do: "set_xp", value: Math.round(+$("xp").value) || 0 },
+    ...[...document.querySelectorAll("#skills input")].map((i) => ({ do: "set_skill", key: i.dataset.key, value: Math.round(+i.value) || 0 })),
+  ];
   try {
-    await invoke("save_edit", { dir: current, edit });
+    await invoke("apply_edits", { dir: current, actions });
     toast("Saved. A backup was kept next to the save.");
   } catch (e) {
     toast(String(e), true);
