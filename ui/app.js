@@ -19,12 +19,12 @@ function h(tag, props, ...kids) {
   for (const [k, v] of Object.entries(props || {})) {
     if (k === "class") e.className = v;
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
-    else if (v !== false && v != null) e[k] = v;
+    else if (v !== false && v != null) e[k] = k === "placeholder" || k === "title" || k === "alt" ? tr(v) : v;
   }
-  e.append(...kids.flat().filter((x) => x != null && x !== false));
+  e.append(...kids.flat().filter((x) => x != null && x !== false).map((x) => (typeof x === "string" ? tr(x) : x)));
   return e;
 }
-const fmt = (n) => Number(n).toLocaleString("en-US");
+const fmt = (n) => Number(n).toLocaleString(I18N.locale || "en-US");
 const ago = (sec) => {
   if (!sec) return "";
   const d = Math.max(0, Date.now() / 1000 - sec);
@@ -35,7 +35,7 @@ const num = (el) => Math.max(0, Math.round(+el.value) || 0);
 
 function toast(msg, err) {
   const t = $("toast");
-  t.textContent = msg;
+  t.textContent = tr(msg);
   t.className = "show" + (err ? " err" : "");
   clearTimeout(toast.t);
   toast.t = setTimeout(() => (t.className = ""), 4000);
@@ -47,7 +47,7 @@ function refreshApply() {
   if (onPending) onPending();
   const n = [...pending.values()].flat().reduce((sum, a) => sum + (a.ids ? a.ids.length : 1), 0);
   b.disabled = !pending.size;
-  b.textContent = n ? `Save ${n} change${n > 1 ? "s" : ""}` : "No changes";
+  b.textContent = tr(n ? `Save ${n} change${n > 1 ? "s" : ""}` : "No changes");
 }
 function queue(key, action) {
   pending.set(key, action);
@@ -106,7 +106,7 @@ async function scan() {
 }
 
 async function openSave(p, s, btn) {
-  if (pending.size && !confirm("Discard unsaved changes?")) return;
+  if (pending.size && !confirm(tr("Discard unsaved changes?"))) return;
   try {
     const data = await invoke("load_save", { dir: s.dir });
     cur = { dir: s.dir, game: p.game, profile: p, data };
@@ -119,7 +119,7 @@ async function openSave(p, s, btn) {
     $("title").textContent = s.name;
     render();
   } catch (e) {
-    if (String(e).startsWith("BSII") && confirm("This save uses the binary format, which the editor cannot read yet.\n\nSwitch the game to readable saves? Close the game first, then save once in the game and open the new save here.")) {
+    if (String(e).startsWith("BSII") && confirm(tr("This save uses the binary format, which the editor cannot read yet.\n\nSwitch the game to readable saves? Close the game first, then save once in the game and open the new save here."))) {
       try { await invoke("fix_save_format", { game: p.game }); toast("Done. Save again in the game, then rescan."); } catch (err) { toast(String(err), true); }
       return;
     }
@@ -129,7 +129,7 @@ async function openSave(p, s, btn) {
 
 // ---------- profile page ----------
 async function openProfile(p) {
-  if (pending.size && !confirm("Discard unsaved changes?")) return;
+  if (pending.size && !confirm(tr("Discard unsaved changes?"))) return;
   clearPending();
   cur = null;
   document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
@@ -143,7 +143,7 @@ async function openProfile(p) {
       try { await fn(); toast(ok); await scan(); show("empty"); } catch (e) { toast(String(e), true); }
     };
     $("pview").replaceChildren(
-      h("span", { class: "dim" }, p.game + " profile"),
+      h("span", { class: "dim" }, p.game + " " + tr("profile")),
       h("h2", {}, info.name),
       h("p", { class: "dim" }, "Close the game before changing profiles. Rename and company edits keep a backup of profile.sii."),
       h("div", { class: "cards" },
@@ -211,7 +211,7 @@ async function profileTab() {
   const money = h("input", { type: "number", min: 0, step: 1000, value: o.money, oninput: () => { queue("money", { do: "set_money", value: num(money) }); preview.textContent = fmtMoney(num(money)); } });
   const owned = cur.data.garages.filter((g) => g.status);
   const hqSel = h("select", { onchange: () => queue("hq", { do: "set_hq", city: hqSel.value }) },
-    owned.map((g) => h("option", { value: g.id.split(".").pop(), selected: g.id.split(".").pop() === o.hq_city }, g.city)));
+    owned.map((g) => h("option", { value: g.id.split(".").pop(), selected: g.id.split(".").pop() === o.hq_city }, cityNm(g.id.split(".").pop(), g.city))));
   const loan = h("input", { type: "number", min: 0, step: 10000, value: o.loan_limit, oninput: () => queue("loan", { do: "set_loan_limit", value: num(loan) }) });
   const companyCard = h("div", { class: "company" },
     h("div", { class: "avwrap" }, avatar, file,
@@ -356,7 +356,7 @@ function garageMover(x) {
   const key = "move:" + x.id;
   const sel = h("select", { onchange: () => { if (sel.value) { queue(key, { do: "move_vehicle", id: x.id, garage: sel.value }); toast("Will move when you save"); } else unqueue(key); } },
     h("option", { value: "" }, pending.has(key) ? "Move cancelled? pick again" : "Move to another garage…"),
-    options.map((g) => h("option", { value: g.id }, `${g.city}  (${x.kind === "truck" ? g.vehicles : g.trailers}/${g.capacity})`)));
+    options.map((g) => h("option", { value: g.id }, `${cityNm(g.id.split(".").pop(), g.city)}  (${x.kind === "truck" ? g.vehicles : g.trailers}/${g.capacity})`)));
   if (pending.has(key)) sel.value = pending.get(key).garage;
   return h("div", { class: "mover" }, sel);
 }
@@ -408,7 +408,7 @@ function vehicleCard(x) {
     repairBtn.title = repairBtn.disabled ? "Nothing to repair" : "";
     if (fuelBtn) { fuelBtn.disabled = eff(bars.find((b) => b.good)) >= 0.995; fuelBtn.title = fuelBtn.disabled ? "The tank is already full" : ""; }
     curBtn.disabled = isCurrent();
-    curBtn.textContent = x.current ? "Current" : isCurrent() ? "Will be current" : "Set as current";
+    curBtn.textContent = tr(x.current ? "Current" : isCurrent() ? "Will be current" : "Set as current");
     undo.hidden = ownKeys().length === 0;
     badgeBox.replaceChildren(...[isCurrent() && badge(x.current ? "Current" : "Current (unsaved)", "hq"), badge(trk ? "Truck" : "Trailer", x.kind)].filter(Boolean));
   };
@@ -418,7 +418,7 @@ function vehicleCard(x) {
     h("div", { class: "vhead" },
       h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail)), badgeBox),
     h("div", { class: "facts" },
-      fact("Stored in", x.garage ? x.garage + " garage" : "Not in a garage", !x.garage),
+      fact("Stored in", x.garage ? t("{a} garage", cityNm((x.garage_id || "").split(".").pop(), x.garage)) : "Not in a garage", !x.garage),
       fact("Driver", x.driver || "Nobody", !x.driver),
       fact("Driven", fmtDist(x.odometer))),
     !trk && h("div", { class: "fact" }, h("span", {}, "Carrying"), h("b", { class: x.cargo || x.cargo_mass ? "" : "dim" }, x.cargo ? `${x.cargo}${x.cargo_mass ? " · " + fmt(Math.round(x.cargo_mass)) + " kg" : ""}` : x.cargo_mass ? fmt(Math.round(x.cargo_mass)) + " kg" : "Empty")),
@@ -464,18 +464,18 @@ async function citiesTab() {
   const shown = () => {
     const f = cityFilter.toLowerCase();
     return list.filter((c) => (cityView === "all" || (cityView === "visited") === c.visited)
-      && (!f || c.name.toLowerCase().includes(f) || c.country.toLowerCase().includes(f) || c.code.toLowerCase() === f));
+      && (!f || c.name.toLowerCase().includes(f) || cityNm(c.id, c.name).toLowerCase().includes(f) || c.country.toLowerCase().includes(f) || c.code.toLowerCase() === f));
   };
   const draw = () => {
     const rows = shown();
     const nv = list.filter(eff).length;
-    info.textContent = `${nv} visited of ${list.length} cities`;
+    info.textContent = tr(`${nv} visited of ${list.length} cities`);
     segBox.replaceChildren(seg([["visited", `Visited (${list.filter((c) => c.visited).length})`], ["new", `Not visited (${list.filter((c) => !c.visited).length})`], ["all", `All (${list.length})`]], cityView, (k) => { cityView = k; draw(); }));
     body.replaceChildren(...rows.slice(0, 250).map((c) => h("tr", {},
       h("td", {}, h("input", { type: "checkbox", class: "chk", checked: eff(c), onchange: (e) => { setVisit(c, e.target.checked); syncCityEdits(); draw(); } })),
-      h("td", { class: "name" }, c.name),
+      h("td", { class: "name" }, cityNm(c.id, c.name)),
       h("td", {}, c.code && badge(c.code)),
-      h("td", { class: "dim" }, c.country),
+      h("td", { class: "dim" }, nm("countries", c.country.replace(/ /g, "_"), c.country)),
       h("td", { class: "dim right" }, c.count > 1 ? "×" + c.count : ""))));
     if (rows.length > 250) body.append(h("tr", {}, h("td"), h("td", { class: "dim", colSpan: 4 }, `…and ${rows.length - 250} more. Use the search to narrow it down.`)));
     if (!rows.length) body.append(h("tr", {}, h("td"), h("td", { class: "dim", colSpan: 4 }, "No cities match.")));
@@ -504,14 +504,14 @@ function garagesTab() {
   const segBox = h("div", {});
   const draw = () => {
     const f = grgFilter.toLowerCase();
-    const rows = g.filter((x) => (grgView === "all" || (grgView === "owned") === (x.status !== 0)) && (!f || x.city.toLowerCase().includes(f) || x.code.toLowerCase() === f));
+    const rows = g.filter((x) => (grgView === "all" || (grgView === "owned") === (x.status !== 0)) && (!f || x.city.toLowerCase().includes(f) || cityNm(x.id.split(".").pop(), x.city).toLowerCase().includes(f) || x.code.toLowerCase() === f));
     segBox.replaceChildren(seg([["owned", `Owned (${g.filter((x) => x.status).length})`], ["not", `Not owned (${g.filter((x) => !x.status).length})`], ["all", `All (${g.length})`]], grgView, (k) => { grgView = k; draw(); }));
     body.replaceChildren(...rows.map((x) => {
       const sel = h("select", { onchange: () => { const s = +sel.value; if (s === x.status) unqueue("garage:" + x.id); else queue("garage:" + x.id, { do: "set_garage_size", id: x.id, status: s }); draw(); } },
         GARAGE_SIZES.map(([s, n]) => h("option", { value: s, selected: s === status(x) }, n)));
       const changed = status(x) !== x.status;
       return h("tr", { class: changed ? "changed" : "" },
-        h("td", { class: "name" }, x.city, x.hq && badge("HQ", "hq")),
+        h("td", { class: "name" }, cityNm(x.id.split(".").pop(), x.city), x.hq && badge("HQ", "hq")),
         h("td", {}, x.code && badge(x.code)),
         h("td", { class: "dim" }, x.status ? `Trucks ${x.vehicles}/${x.capacity} · Drivers ${x.drivers}/${x.capacity} · Trailers ${x.trailers}` : "—"),
         h("td", {}, sel));
@@ -547,14 +547,14 @@ function driversTab() {
     const hireQ = pending.get("hire:" + x.id), fireQ = pending.get("fire:" + x.id);
     if (hireQ) {
       const g = cur.data.garages.find((y) => y.id === hireQ.garage);
-      return h("span", { class: "pendingnote" }, `Will be hired in ${g?.city}`, h("button", { class: "x", title: "Cancel", onclick: () => { unqueue("hire:" + x.id); draw(); } }, "×"));
+      return h("span", { class: "pendingnote" }, t("Will be hired in {a}", g ? cityNm(g.id.split(".").pop(), g.city) : ""), h("button", { class: "x", title: "Cancel", onclick: () => { unqueue("hire:" + x.id); draw(); } }, "×"));
     }
     if (fireQ) return h("span", { class: "pendingnote" }, "Will be dismissed", h("button", { class: "x", title: "Cancel", onclick: () => { unqueue("fire:" + x.id); draw(); } }, "×"));
     if (x.hired) return h("button", { class: "ghost small", onclick: () => { queue("fire:" + x.id, { do: "fire_driver", id: x.id }); draw(); } }, "Dismiss");
     const slots = freeSlots();
     const sel = h("select", { onchange: () => { if (sel.value) { queue("hire:" + x.id, { do: "hire_driver", id: x.id, garage: sel.value }); draw(); } } },
       h("option", { value: "" }, slots.length ? "Hire in…" : "No free slot"),
-      slots.map((g) => h("option", { value: g.id }, `${g.city} (${g.free} free)`)));
+      slots.map((g) => h("option", { value: g.id }, t("{a} ({b} free)", cityNm(g.id.split(".").pop(), g.city), g.free))));
     sel.disabled = !slots.length;
     return sel;
   };
@@ -563,7 +563,7 @@ function driversTab() {
     const list = d.filter((x) => (drvView === "all" || x.status === drvView) && (!f || x.name.toLowerCase().includes(f) || x.home.toLowerCase().includes(f)));
     const pages = Math.max(1, Math.ceil(list.length / PER));
     drvPage = Math.min(drvPage, pages - 1);
-    pager.textContent = `${list.length} drivers · page ${drvPage + 1} of ${pages}`;
+    pager.textContent = tr(`${list.length} drivers · page ${drvPage + 1} of ${pages}`);
     segBox.replaceChildren(seg([["hired", `Hired (${count("hired")})`], ["offer", `Offered by agencies (${count("offer")})`], ["pool", `Reserve (${count("pool")})`], ["all", `All (${d.length})`]], drvView, (k) => { drvView = k; drvPage = 0; draw(); }));
     body.replaceChildren(...list.slice(drvPage * PER, drvPage * PER + PER).map((x) => h("tr", {},
       h("td", { class: "name" }, x.name, x.hired && badge("Hired", "hq")),
@@ -600,7 +600,7 @@ async function backupsTab() {
     const ts = +n.split("-").pop();
     return h("tr", {}, h("td", {}, new Date(ts > 1e12 ? ts : ts * 1000).toLocaleString()),
       h("td", {}, h("button", { class: "ghost", onclick: async () => {
-        if (!confirm("Restore this backup? Your current save is kept as a new backup.")) return;
+        if (!confirm(tr("Restore this backup? Your current save is kept as a new backup."))) return;
         try {
           await invoke("restore_backup", { dir: cur.dir, name: n });
           cur.data = await invoke("load_save", { dir: cur.dir });
@@ -626,7 +626,7 @@ $("apply").onclick = async () => {
 };
 
 $("rescan").onclick = scan;
-scan();
+setLang(initialLang(), false).then(() => scan());
 
 // ---------- updates (real app only) ----------
 if (!window.__TAURI__.mock) {
@@ -635,11 +635,11 @@ if (!window.__TAURI__.mock) {
     if (!v) return;
     const b = $("update");
     b.hidden = false;
-    b.textContent = `Update to ${v}`;
+    b.textContent = `${tr("Update to")} ${v}`;
     b.onclick = async () => {
       b.disabled = true;
-      b.textContent = "Installing…";
-      try { await invoke("install_update"); } catch (e) { toast(String(e), true); b.disabled = false; b.textContent = `Update to ${v}`; }
+      b.textContent = tr("Installing…");
+      try { await invoke("install_update"); } catch (e) { toast(String(e), true); b.disabled = false; b.textContent = `${tr("Update to")} ${v}`; }
     };
   }).catch(() => {}); // offline, or no release published yet
 }

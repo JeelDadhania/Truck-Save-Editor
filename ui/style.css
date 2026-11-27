@@ -226,3 +226,15 @@ button:disabled { opacity: .35; cursor: not-allowed; filter: none; }
 a.ext { color: var(--accent); text-decoration: none; }
 a.ext:hover { text-decoration: underline; }
 .steps { margin: 6px 0; padding-left: 22px; display: grid; gap: 6px; }
+
+.langlist { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.langitem { display: flex; justify-content: space-between; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-weight: 500; }
+.langitem.on { border-color: var(--accent); color: var(--accent); }
+.footbtns { flex-wrap: wrap; }
+
+.langlist { grid-template-columns: 1fr; max-height: 52vh; overflow-y: auto; }
+.langitem { align-items: center; gap: 12px; text-align: left; }
+.langitem .langname { flex: 1; }
+img.flag, .flag { width: 28px; height: 19px; object-fit: cover; border-radius: 3px; border: 1px solid rgba(255,255,255,.15); flex: none; }
+.blankflag { display: grid; place-items: center; border: 0; font-size: 16px; }
+.langblank { width: 100%; text-align: left; margin-bottom: 10px; white-space: normal; }

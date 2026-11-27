@@ -36,6 +36,7 @@ function openSettings() {
     h("div", { class: "dialog" },
       h("h2", {}, "Settings"),
       h("p", { class: "dim" }, "These only change how numbers are shown. Your saves always keep the game's own units."),
+      row("Language", h("button", { class: "ghost", onclick: () => { document.getElementById("modal")?.remove(); openLanguage(); } }, langLabel((LANGS.find((l) => l[0] === I18N.lang) || [0, I18N.lang])[1]))),
       row("Distance", openSettings.dist()),
       row("Money shown as (Euro Truck Simulator 2)", curSel("ETS2"), "Converts the game's euros for display"),
       row("Money shown as (American Truck Simulator)", curSel("ATS")),
@@ -45,3 +46,34 @@ function openSettings() {
 
 document.getElementById("settingsBtn").onclick = openSettings;
 document.getElementById("helpBtn").onclick = () => openHelp();
+
+// ---- Language menu (the old tool's "Language" menu): make a blank translation, then every language with its flag ----
+async function openLanguage() {
+  try { I18N.custom = await invoke("custom_langs"); } catch { I18N.custom = []; }
+  const close = () => document.getElementById("modal")?.remove();
+  const pick = async (code) => { close(); await setLang(code); };
+  const sys = systemTag();
+  const sysName = langLabel(sys);
+  const blank = h("button", { class: "ghost langblank", title: "Creates a file with every text of the program and empty translations. Fill them in, then choose your language from this menu.", onclick: async () => {
+    try {
+      const keys = Object.keys(await loadJson("lang/en.json"));
+      const template = { _name: sysName };
+      keys.forEach((k) => (template[k] = ""));
+      const file = await invoke("make_blank_translation", { code: sys, content: JSON.stringify(template, null, 2) });
+      toast(`${tr("Blank translation created:")} ${file}`);
+    } catch (e) { toast(String(e), true); }
+  } }, `${tr("Make blank translation for system language")} (${sysName})`);
+  const item = (code, label, flag) => h("button", { class: "langitem" + (code === I18N.lang ? " on" : ""), onclick: () => pick(code) },
+    flag ? h("img", { class: "flag", src: flag, alt: "" }) : h("span", { class: "flag blankflag" }, "🌐"),
+    h("span", { class: "langname" }, label), code === I18N.lang && h("span", { class: "dim" }, "✓"));
+  const customOnly = I18N.custom.filter((c) => !LANGS.some((l) => l[0] === c.code));
+  document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
+    h("div", { class: "dialog" },
+      h("h2", {}, "Language"),
+      blank,
+      h("div", { class: "langlist" },
+        LANGS.map(([code, tag]) => item(code, langLabel(tag), flagOf(code))),
+        customOnly.map((c) => item(c.code, c.name, null))),
+      h("div", { class: "row" }, h("button", { class: "ghost", onclick: close }, "Close")))));
+}
+document.getElementById("langBtn").onclick = openLanguage;

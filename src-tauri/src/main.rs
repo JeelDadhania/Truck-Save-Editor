@@ -274,6 +274,66 @@ fn import_settings(zip: String, to: String, names: Vec<String>) -> Result<usize,
     saveedit::profile::import_settings(Path::new(&zip), Path::new(&to), &names)
 }
 
+fn lang_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_config_dir().map_err(|e| e.to_string())?.join("lang"))
+}
+
+fn valid_lang_code(code: &str) -> bool {
+    (2..=12).contains(&code.len()) && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+#[derive(Serialize)]
+struct CustomLang {
+    code: String,
+    name: String,
+}
+
+/// Translation files the user made or edited (the old tool's "Make blank translation").
+#[tauri::command]
+fn custom_langs(app: tauri::AppHandle) -> Vec<CustomLang> {
+    let Ok(dir) = lang_dir(&app) else { return vec![] };
+    let mut out: Vec<CustomLang> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            let code = p.file_stem()?.to_str()?.to_string();
+            (p.extension()? == "json" && valid_lang_code(&code)).then(|| {
+                let name = fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v.get("_name")?.as_str().map(String::from)).unwrap_or_else(|| code.clone());
+                CustomLang { code, name }
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.code.cmp(&b.code));
+    out
+}
+
+#[tauri::command]
+fn read_custom_lang(app: tauri::AppHandle, code: String) -> Result<String, String> {
+    if !valid_lang_code(&code) {
+        return Err("bad language code".into());
+    }
+    fs::read_to_string(lang_dir(&app)?.join(format!("{code}.json"))).map_err(|e| e.to_string())
+}
+
+/// Create a blank translation file for a language and show the folder. An existing file is never overwritten.
+#[tauri::command]
+fn make_blank_translation(app: tauri::AppHandle, code: String, content: String) -> Result<String, String> {
+    if !valid_lang_code(&code) {
+        return Err("bad language code".into());
+    }
+    serde_json::from_str::<serde_json::Value>(&content).map_err(|_| "the template is not valid".to_string())?;
+    let dir = lang_dir(&app)?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join(format!("{code}.json"));
+    if !file.exists() {
+        fs::write(&file, content).map_err(|e| format!("write failed: {e}"))?;
+    }
+    let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+    Ok(file.to_string_lossy().into())
+}
+
 /// Open one of the project's own web pages in the browser. Anything else is refused.
 #[tauri::command]
 fn open_link(url: String) -> Result<(), String> {
@@ -377,7 +437,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

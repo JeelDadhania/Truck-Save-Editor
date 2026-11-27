@@ -11,22 +11,23 @@
     <h1><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M2 6h12v9H2zM15 9h4l3 3v3h-7zM6.5 19a2 2 0 100-4 2 2 0 000 4zm11 0a2 2 0 100-4 2 2 0 000 4z"/></svg>Truck Save Editor</h1>
     <div id="profiles"></div>
     <div id="folders"></div>
-    <button id="rescan" class="ghost">Rescan profiles</button>
-    <div class="footbtns"><button id="settingsBtn" class="ghost">Settings</button><button id="helpBtn" class="ghost">Help</button></div>
+    <button id="rescan" class="ghost" data-t>Rescan profiles</button>
+    <div class="footbtns"><button id="settingsBtn" class="ghost" data-t>Settings</button><button id="langBtn" class="ghost" data-t>Language</button><button id="helpBtn" class="ghost" data-t>Help</button></div>
     <button id="update" hidden></button>
     <small id="ver"></small>
   </aside>
   <main>
     <div id="empty">
       <svg viewBox="0 0 24 24" width="56" height="56" fill="currentColor" aria-hidden="true"><path d="M2 6h12v9H2zM15 9h4l3 3v3h-7zM6.5 19a2 2 0 100-4 2 2 0 000 4zm11 0a2 2 0 100-4 2 2 0 000 4z"/></svg>
-      <h2>Pick a save</h2>
-      <p>Choose a profile on the left, then one of its saves.<br>A backup is made before every change.</p>
+      <h2 data-t>Pick a save</h2>
+      <p data-t>Choose a profile on the left, then one of its saves.</p>
+      <p data-t>A backup is made before every change.</p>
     </div>
     <section id="pview" hidden></section>
     <section id="editor" hidden>
       <header>
         <div><span id="crumb"></span><h2 id="title"></h2></div>
-        <div class="hbtns"><button id="openf" class="ghost">Open folder</button><button id="decrypt" class="ghost">Readable copy</button><button id="apply" disabled>No changes</button></div>
+        <div class="hbtns"><button id="openf" class="ghost" data-t>Open folder</button><button id="decrypt" class="ghost" data-t>Readable copy</button><button id="apply" disabled>No changes</button></div>
       </header>
       <nav id="tabs"></nav>
       <div id="panel"></div>
@@ -34,6 +35,7 @@
     <div id="toast"></div>
   </main>
   <script src="mock.js"></script>
+  <script src="i18n.js"></script>
   <script src="icons.js"></script>
   <script src="app.js"></script>
   <script src="market.js"></script>

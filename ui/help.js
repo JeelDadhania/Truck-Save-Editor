@@ -2,7 +2,7 @@
 
 // ---------- profile settings: the old tool's "import / export settings" ----------
 const SETTING_LABELS = { "config.cfg": "Game options", "config_local.cfg": "Local options (this computer)", "controls.sii": "Controls" };
-const settingLabel = (f) => SETTING_LABELS[f.name] || (f.name.startsWith("gearbox_") ? "Shifter layout: " + f.name.slice(8, -4).replace(/_/g, " ") : f.name);
+const settingLabel = (f) => tr(SETTING_LABELS[f.name] || "") || (f.name.startsWith("gearbox_") ? tr("Shifter layout:") + " " + f.name.slice(8, -4).replace(/_/g, " ") : f.name);
 
 async function settingsCard(p) {
   const files = await invoke("settings_files", { path: p.path }).catch(() => []);
@@ -11,11 +11,11 @@ async function settingsCard(p) {
   const others = (typeof profilesCache !== "undefined" ? profilesCache : []).filter((x) => x.path !== p.path && x.game === p.game);
   const target = h("select", {}, h("option", { value: "" }, others.length ? "Copy to profile…" : "No other profile"), others.map((x) => h("option", { value: x.path }, x.name)));
   target.disabled = !others.length;
-  const act = async (fn, okText) => { try { const n = await fn(); toast(`${okText} (${n} file${n === 1 ? "" : "s"}). Old files were kept as backups.`); } catch (e) { toast(String(e), true); } };
+  const act = async (fn, okText) => { try { const n = await fn(); toast(`${tr(okText)} (${n} file${n === 1 ? "" : "s"}). ${tr("Old files were kept as backups.")}`); } catch (e) { toast(String(e), true); } };
   const copyBtn = h("button", { onclick: () => {
     if (!picked().length) return toast("Tick at least one file", true);
     if (!target.value) return toast("Choose the profile to copy to", true);
-    if (!confirm(`Replace these settings in the other profile?\n\n${picked().join("\n")}\n\nClose the game first. The old files are kept as backups.`)) return;
+    if (!confirm(tr(`Replace these settings in the other profile?\n\n${picked().join("\n")}\n\nClose the game first. The old files are kept as backups.`))) return;
     act(() => invoke("copy_settings", { from: p.path, to: target.value, names: picked() }), "Settings copied");
   } }, "Copy");
   const exportBtn = h("button", { class: "ghost", onclick: async () => {
@@ -42,13 +42,13 @@ function importDialog(p, zip, found) {
   document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
     h("div", { class: "dialog" },
       h("h2", {}, "Import settings"),
-      h("p", { class: "dim" }, `Into profile ${p.name}. Close the game first. Existing files are kept as backups.`),
+      h("p", { class: "dim" }, `${tr("Into profile")} ${p.name}. ${tr("Close the game first. Existing files are kept as backups.")}`),
       h("div", { class: "setfiles" }, boxes.map((b) => h("label", { class: "inline" }, b.c, ` ${settingLabel(b.f)}`))),
       h("div", { class: "row" },
         h("button", { onclick: async () => {
           const names = boxes.filter((b) => b.c.checked).map((b) => b.f.name);
           if (!names.length) return toast("Tick at least one file", true);
-          try { const n = await invoke("import_settings", { zip, to: p.path, names }); close(); toast(`Imported ${n} file${n === 1 ? "" : "s"}. Old files were kept as backups.`); } catch (e) { toast(String(e), true); }
+          try { const n = await invoke("import_settings", { zip, to: p.path, names }); close(); toast(`${tr("Imported")} ${n} ${tr(n === 1 ? "file" : "files")}. ${tr("Old files were kept as backups.")}`); } catch (e) { toast(String(e), true); }
         } }, "Import"),
         h("button", { class: "ghost", onclick: close }, "Cancel")))));
 }
@@ -71,7 +71,7 @@ function openHelp(startTab = "about") {
   const pages = {
     about: async () => h("div", {},
       h("h2", {}, "Truck Save Editor"),
-      h("p", { class: "dim" }, "Version " + (await version())),
+      h("p", { class: "dim" }, tr("Version") + " " + (await version())),
       h("p", {}, "A fast, modern save editor for Euro Truck Simulator 2 and American Truck Simulator."),
       h("p", { class: "dim" }, "Licensed under the Apache License 2.0."),
       h("div", { class: "linklist" }, link("Project page", "project"), link("Report a problem", "issues"), link("SCS Software forum", "scs")),
@@ -98,19 +98,19 @@ function openHelp(startTab = "about") {
       const out = h("p", { class: "dim" }, "");
       const btn = h("button", {}, "Check for updates");
       const run = async () => {
-        btn.disabled = true; out.className = "dim"; out.replaceChildren("Checking…");
+        btn.disabled = true; out.className = "dim"; out.replaceChildren(tr("Checking…"));
         try {
           if (!window.__TAURI__.mock) {
             const v = await invoke("check_update");
             if (v) {
-              out.className = ""; out.replaceChildren(`Version ${v} is available. `, h("button", { class: "small", onclick: async () => { out.replaceChildren("Installing…"); try { await invoke("install_update"); } catch (e) { out.replaceChildren(String(e)); } } }, "Install and restart"));
-            } else { out.replaceChildren("You have the latest version."); }
-          } else out.replaceChildren("You have the latest version.");
-        } catch (e) { out.className = "dim"; out.replaceChildren("Could not check for updates. Check your internet connection and try again. (" + String(e).slice(0, 120) + ")"); }
+              out.className = ""; out.replaceChildren(`${tr("Version")} ${v} ${tr("is available.")} `, h("button", { class: "small", onclick: async () => { out.replaceChildren(tr("Installing…")); try { await invoke("install_update"); } catch (e) { out.replaceChildren(String(e)); } } }, "Install and restart"));
+            } else { out.replaceChildren(tr("You have the latest version.")); }
+          } else out.replaceChildren(tr("You have the latest version."));
+        } catch (e) { out.className = "dim"; out.replaceChildren(tr("Could not check for updates. Check your internet connection and try again.") + " (" + String(e).slice(0, 120) + ")"); }
         btn.disabled = false;
       };
       btn.onclick = run;
-      return h("div", {}, h("h2", {}, "Updates"), h("p", {}, "You are using version " + (await version()) + ". The program also checks by itself when it starts."), btn, out);
+      return h("div", {}, h("h2", {}, "Updates"), h("p", {}, tr("You are using version") + " " + (await version()) + ". " + tr("The program also checks by itself when it starts.")), btn, out);
     },
   };
 

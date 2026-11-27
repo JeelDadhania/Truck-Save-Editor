@@ -13,7 +13,9 @@ A fast, modern save editor for **Euro Truck Simulator 2** and **American Truck S
 - **Cargo market:** see offers, reset or randomize a company's cargo
 - **Freight market:** write your own jobs into a company's offers
 - **Profiles:** rename, clone, backups, restore, readable copy of a save
-- Display settings (km or miles, currency) and automatic updates
+- **Profile settings:** copy, export and import game settings between profiles
+- **14 languages** with flags, plus a blank translation file you can fill in for your own language
+- Display settings (km or miles, currency), Help and About, automatic updates
 
 ## Download
 Get the installer from the [Releases](../../releases) page.

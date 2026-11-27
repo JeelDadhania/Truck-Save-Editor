@@ -8,7 +8,7 @@ async function openParts(x) {
   const body = h("div", { class: "partsbody" });
 
   const money = (n) => (n ? fmtMoney(n) : "");
-  const optLabel = (o) => `${o.name}${o.seen > 1 ? ` · on ${o.seen} trucks` : ""}${o.value ? ` · ${money(o.value)}` : ""}`;
+  const optLabel = (o) => `${o.name}${o.seen > 1 ? ` · ${t("on {a} trucks", o.seen)}` : ""}${o.value ? ` · ${money(o.value)}` : ""}`;
   const installed = new Set(v.parts.map((p) => p.slot));
   const optionAt = (slot, path) => (v.options[slot] || []).find((o) => o.path === path);
 
@@ -30,7 +30,7 @@ async function openParts(x) {
       } }, opts.map((o) => h("option", { value: o.path, selected: o.path === (picked || p.path) }, optLabel(o))));
       control = sel;
     }
-    const label = pickedName ? h("span", {}, pickedName, h("small", { class: "dim" }, "  (was " + p.name + ")")) : h("span", {}, p.name, p.value ? h("small", { class: "dim" }, "  " + money(p.value)) : "");
+    const label = pickedName ? h("span", {}, pickedName, h("small", { class: "dim" }, "  " + t("(was {a})", p.name))) : h("span", {}, p.name, p.value ? h("small", { class: "dim" }, "  " + money(p.value)) : "");
     return h("div", { class: "partrow" + (gone ? " gone" : "") + (pickedName ? " changed" : "") },
       h("div", { class: "pslot" }, p.slot_name),
       h("div", { class: "pname" }, control || label),
@@ -53,7 +53,7 @@ async function openParts(x) {
     // slots other trucks of this model have, that this truck does not (or whose part you are removing) and that are not already being filled
     const free = Object.keys(v.options).filter((s) => s.startsWith("accessory/") && !pending.has(key("partset", s)) && (!installed.has(s) || v.parts.some((p) => p.slot === s && removed(p))));
     if (!free.length) return h("p", { class: "dim" }, "Every tuning slot that other trucks of this model use is filled.");
-    const slotSel = h("select", {}, free.map((s) => h("option", { value: s }, slotTitleJs(s) + (installed.has(s) ? "  (removed)" : ""))));
+    const slotSel = h("select", {}, free.map((s) => h("option", { value: s }, slotTitleJs(s) + (installed.has(s) ? "  " + tr("(removed)") : ""))));
     const partSel = h("select", {});
     const fill = () => partSel.replaceChildren(...v.options[slotSel.value].map((o) => h("option", { value: o.path }, optLabel(o))));
     slotSel.onchange = fill; fill();
@@ -84,7 +84,7 @@ async function openParts(x) {
       sec("Paint", by("paint")),
       sec("Other", by("other"))].filter(Boolean));
     const n = ownEdits().length + (pa ? 1 : 0);
-    count.textContent = n ? `${n} change${n > 1 ? "s" : ""} waiting for Save` : "No changes yet";
+    count.textContent = tr(n ? `${n} change${n > 1 ? "s" : ""} waiting for Save` : "No changes yet");
     resetBtn.hidden = n === 0;
     wholeBtn.disabled = !!pa; tuningBtn.disabled = !!pa;
   }
@@ -110,7 +110,7 @@ async function openParts(x) {
 
   const modal = h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
     h("div", { class: "dialog wide" },
-      h("div", { class: "vhead" }, h("div", {}, h("h2", {}, v.model_name), h("small", { class: "dim" }, `${x.plate || "no plate"} · ${v.parts.length} parts`)), h("button", { class: "ghost", onclick: close }, "Close")),
+      h("div", { class: "vhead" }, h("div", {}, h("h2", {}, v.model_name), h("small", { class: "dim" }, `${x.plate || tr("no plate")} · ${v.parts.length} ${tr("parts")}`)), h("button", { class: "ghost", onclick: close }, "Close")),
       h("p", { class: "explain" }, "Swap or remove parts, or copy this truck's whole setup onto another truck of the same model, even in another save. Changes are only a preview until you press Save changes. Removed something by mistake? Use Put back."),
       h("div", { class: "row tight" }, copyBtn, wholeBtn, tuningBtn, count, resetBtn),
       body));
