@@ -107,6 +107,44 @@ fn body_name(b: &str) -> String {
     }
 }
 
+// ---------- levels ----------
+
+/// XP needed to go up each of the first 30 levels (later levels repeat the last step).
+pub fn level_steps(game: &str) -> Vec<i64> {
+    if game == "ATS" {
+        vec![200, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2100, 2300, 2500, 2700, 2900, 3100, 3300, 3500, 3700, 4000, 4300, 4600, 4900, 5200, 5500, 5800, 6100, 6400, 6700, 7000, 7300]
+    } else {
+        vec![200, 500, 700, 900, 1000, 1100, 1300, 1600, 1700, 2100, 2300, 2600, 2700, 2900, 3000, 3100, 3400, 3700, 4000, 4300, 4600, 4700, 4900, 5200, 5700, 5900, 6000, 6200, 6600, 6800]
+    }
+}
+
+fn step(steps: &[i64], i: usize) -> i64 {
+    steps.get(i).copied().unwrap_or_else(|| *steps.last().unwrap_or(&1))
+}
+
+/// The level reached with `xp`.
+pub fn level_of(steps: &[i64], xp: i64) -> i64 {
+    let (mut level, mut total) = (0usize, 0i64);
+    loop {
+        total += step(steps, level);
+        if xp < total {
+            return level as i64;
+        }
+        level += 1;
+    }
+}
+
+/// XP for the top of `level`, the value the game shows as "almost next level" (same rule as the old tool).
+pub fn xp_for_level(steps: &[i64], level: i64) -> i64 {
+    let level = level.max(0) as usize;
+    (0..=level).map(|i| step(steps, i)).sum::<i64>() - 1
+}
+
+pub fn level_name(level: i64) -> &'static str {
+    const NAMES: [(i64, &str); 10] = [(0, "Newbie"), (5, "Enthusiast"), (10, "Workhorse"), (15, "Entrepreneur"), (20, "Master"), (25, "Instructor"), (30, "Elite"), (40, "King of the Road"), (50, "Legend"), (100, "Divine Champion")];
+    NAMES.iter().rev().find(|(l, _)| *l <= level).map_or("Newbie", |n| n.1)
+}
+
 // ---------- cities ----------
 
 #[derive(Debug, Serialize, Clone)]
@@ -289,9 +327,17 @@ pub struct DriverInfo {
 }
 
 impl Save {
-    fn game_tag(&self) -> &'static str {
-        // American saves use "us" map data
-        if self.0.units.iter().any(|u| u.get("map_path").is_some_and(|m| m.contains("usa"))) { "ATS" } else { "ETS2" }
+    /// Which game a save belongs to, judged by the cities of its garages.
+    pub(crate) fn game_tag(&self) -> &'static str {
+        let (mut us, mut eu) = (0, 0);
+        for g in self.0.units.iter().filter(|u| u.class == "garage") {
+            match city_lookup(g.name.rsplit('.').next().unwrap_or("")).map(|c| c[3]) {
+                Some("ATS") => us += 1,
+                Some("ETS2") => eu += 1,
+                _ => {}
+            }
+        }
+        if us > eu { "ATS" } else { "ETS2" }
     }
 
     /// Hired drivers first, then the pool of drivers that can be hired.
@@ -345,6 +391,7 @@ pub struct VehicleInfo {
     pub transmission: f32,
     pub cabin: f32,
     pub chassis: f32,
+    pub wheels: f32,
     pub odometer: i64,
 }
 
@@ -396,7 +443,7 @@ impl Save {
             name,
             detail,
             plate: plain_plate(&sii::unquote(u.get("license_plate").unwrap_or(""))),
-            current: is("my_truck") || is("my_trailer"),
+            current: is("my_truck") || is("my_trailer") || is("assigned_truck") || is("assigned_trailer"),
             garage,
             driver,
             fuel: u.get("fuel_relative").map(parse_f32),
@@ -404,6 +451,10 @@ impl Save {
             transmission: f("transmission_wear"),
             cabin: f("cabin_wear"),
             chassis: if kind == "trailer" { f("trailer_body_wear").max(f("chassis_wear")) } else { f("chassis_wear") },
+            wheels: {
+                let w: Vec<f32> = u.array("wheels_wear").into_iter().map(parse_f32).collect();
+                if w.is_empty() { 0.0 } else { w.iter().sum::<f32>() / w.len() as f32 }
+            },
             odometer: u.get_i64("odometer").unwrap_or(0),
         })
     }
@@ -417,6 +468,57 @@ impl Save {
         }
         out.extend(p.array("trailers").iter().filter_map(|id| self.vehicle_info(id, "trailer")));
         out
+    }
+}
+
+impl Save {
+    /// Reset one part: engine, transmission, cabin, chassis, body (trailers), wheels or cargo (damage).
+    pub fn repair_part(&mut self, id: &str, part: &str) -> Result<()> {
+        let key = match part {
+            "engine" => "engine_wear",
+            "transmission" => "transmission_wear",
+            "cabin" => "cabin_wear",
+            "chassis" => "chassis_wear",
+            "body" => "trailer_body_wear",
+            "wheels" => "wheels_wear",
+            "cargo" => "cargo_damage",
+            _ => return Err(format!("unknown part {part}")),
+        };
+        let u = self.named_mut(id)?;
+        let indexed = format!("{key}[");
+        let is_array = u.props.iter().any(|(k, _)| k.starts_with(&indexed));
+        for (k, v) in u.props.iter_mut() {
+            if (k == key && !is_array) || k.starts_with(&indexed) {
+                *v = "0".into();
+            }
+        }
+        Ok(())
+    }
+
+    /// Make one of your trucks or trailers the current one (what the old tool calls "switch current").
+    pub fn set_current(&mut self, id: &str) -> Result<()> {
+        let (key, list) = match self.0.unit_by_name(id).map(|u| u.class.as_str()) {
+            Some("vehicle") => ("assigned_truck", "trucks"),
+            Some("trailer") => ("assigned_trailer", "trailers"),
+            _ => return Err("that is not a truck or trailer".into()),
+        };
+        if !self.player().is_some_and(|p| p.array(list).contains(&id)) {
+            return Err("that vehicle is not one of your company's".into());
+        }
+        let p = self.economy()?.get("player").map(String::from).ok_or("save has no player")?;
+        self.named_mut(&p)?.set(key, id);
+        Ok(())
+    }
+
+    /// Move the company headquarters to a garage you own.
+    pub fn set_hq(&mut self, city: &str) -> Result<()> {
+        let g = self.0.unit_by_name(&format!("garage.{city}")).ok_or("no such garage")?;
+        if g.get_i64("status").unwrap_or(0) == 0 {
+            return Err(format!("you do not own a garage in {}; buy it first", city_name(city)));
+        }
+        let p = self.economy()?.get("player").map(String::from).ok_or("save has no player")?;
+        self.named_mut(&p)?.set("hq_city", city);
+        Ok(())
     }
 }
 

@@ -2,13 +2,14 @@
 if (!window.__TAURI__) {
   const wear = (e, t, c, ch) => ({ engine: e, transmission: t, cabin: c, chassis: ch });
   const db = {
-    overview: { money: 1250000, xp: 48200, loan_limit: 1500000, total_distance: 84210,
-      skills: [["adr", 7], ["long_dist", 4], ["heavy", 3], ["fragile", 5], ["urgent", 2], ["mechanical", 6]] },
+    overview: { money: 1250000, xp: 48200, loan_limit: 1500000, total_distance: 84210, hq_city: "duisburg", colors: ["#ba3c3c", "#3c82ba", "#ffffff", null, "#2fb36d", null],
+      level_steps: [200, 500, 700, 900, 1000, 1100, 1300, 1600, 1700, 2100, 2300, 2600, 2700, 2900, 3000, 3100, 3400, 3700, 4000, 4300, 4600, 4700, 4900, 5200, 5700, 5900, 6000, 6200, 6600, 6800],
+      skills: [["adr", 21], ["long_dist", 4], ["heavy", 3], ["fragile", 5], ["urgent", 2], ["mechanical", 6]] },
     vehicles: [
-      { id: "t1", kind: "truck", name: "Scania R 2016", detail: "", plate: "DU BU 232", current: false, garage: "Duisburg", driver: null, fuel: 0.99, odometer: 20926, ...wear(0.18, 0.1, 0.25, 0.3) },
-      { id: "t2", kind: "truck", name: "Volvo FH 2024", detail: "", plate: "KS KG 79", current: false, garage: "Berlin", driver: "Adam F.", fuel: 0.72, odometer: 799, ...wear(0.02, 0, 0, 0.05) },
-      { id: "tr1", kind: "trailer", name: "Krone Dryliner", detail: "Dry freighter, 3 axles", plate: "KS TJ 110", current: false, garage: "Duisburg", driver: null, fuel: null, odometer: 1112, ...wear(0, 0, 0, 0.22) },
-      { id: "tr2", kind: "trailer", name: "Krone Coolliner", detail: "Refrigerated, 3 axles", plate: "DU PU 937", current: false, garage: null, driver: null, fuel: null, odometer: 0, ...wear(0, 0, 0, 0) },
+      { id: "t1", kind: "truck", name: "Scania R 2016", detail: "", plate: "DU BU 232", current: false, garage: "Duisburg", driver: null, fuel: 0.99, odometer: 20926, wheels: 0.4, ...wear(0.18, 0.1, 0.25, 0.3) },
+      { id: "t2", kind: "truck", name: "Volvo FH 2024", detail: "", plate: "KS KG 79", current: false, garage: "Berlin", driver: "Adam F.", fuel: 0.72, odometer: 799, wheels: 0.05, ...wear(0.02, 0, 0, 0.05) },
+      { id: "tr1", kind: "trailer", name: "Krone Dryliner", detail: "Dry freighter, 3 axles", plate: "KS TJ 110", current: false, garage: "Duisburg", driver: null, fuel: null, odometer: 1112, wheels: 0.1, ...wear(0, 0, 0, 0.22) },
+      { id: "tr2", kind: "trailer", name: "Krone Coolliner", detail: "Refrigerated, 3 axles", plate: "DU PU 937", current: false, garage: null, driver: null, fuel: null, odometer: 0, wheels: 0, ...wear(0, 0, 0, 0) },
     ],
     garages: [
       { id: "garage.berlin", city: "Berlin", code: "D", hq: false, status: 3, size: "Large", capacity: 5, vehicles: 1, drivers: 1, trailers: 0 },
@@ -30,6 +31,10 @@ if (!window.__TAURI__) {
   const cap = { 0: 0, 6: 1, 2: 3, 3: 5 };
   const folders = [];
   const handlers = {
+    get_avatar: () => null,
+    set_avatar: () => null,
+    open_folder: () => null,
+    export_readable: () => "game.readable.txt",
     get_folders: () => structuredClone(folders),
     add_folder: ({ path, game }) => { folders.push({ path, game }); },
     remove_folder: ({ path }) => { folders.splice(folders.findIndex((f) => f.path === path), 1); },
@@ -49,8 +54,12 @@ if (!window.__TAURI__) {
         else if (a.do === "set_xp") db.overview.xp = a.value;
         else if (a.do === "set_loan_limit") db.overview.loan_limit = a.value;
         else if (a.do === "set_skill") db.overview.skills.find((s) => s[0] === a.key)[1] = a.value;
-        else if (a.do === "repair_all") db.vehicles.forEach((x) => Object.assign(x, wear(0, 0, 0, 0)));
-        else if (a.do === "repair" && v) Object.assign(v, wear(0, 0, 0, 0));
+        else if (a.do === "set_hq") db.overview.hq_city = a.city;
+        else if (a.do === "set_colors") db.overview.colors = a.colors;
+        else if (a.do === "set_current") db.vehicles.forEach((x) => { if (x.kind === db.vehicles.find((y) => y.id === a.id).kind) x.current = x.id === a.id; });
+        else if (a.do === "repair_part" && v) { const k = { body: "chassis" }[a.part] || a.part; v[k] = 0; }
+        else if (a.do === "repair_all") db.vehicles.forEach((x) => Object.assign(x, wear(0, 0, 0, 0), { wheels: 0 }));
+        else if (a.do === "repair" && v) Object.assign(v, wear(0, 0, 0, 0), { wheels: 0 });
         else if (a.do === "refuel" && v) v.fuel = 1;
         else if (a.do === "set_plate" && v) v.plate = a.text;
         else if (a.do === "set_visited") db.cities.filter((c) => a.ids.includes(c.id)).forEach((c) => (c.visited = a.visited));

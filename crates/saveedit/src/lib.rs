@@ -35,6 +35,37 @@ pub fn set_cfg_value(cfg: &str, key: &str, value: &str) -> String {
 "
 }
 
+// ---------- colors ----------
+
+/// A saved color is one number: 0xAABBGGRR. `0` is an empty slot and `nil` means opaque white.
+pub fn color_from_text(s: &str) -> Option<String> {
+    let v: u32 = match s {
+        "0" => return None,
+        "nil" => 0xFFFF_FFFF,
+        n => n.parse().ok()?,
+    };
+    Some(format!("#{:02x}{:02x}{:02x}", v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF))
+}
+
+pub fn color_to_text(hex: &str) -> Result<String> {
+    let h = hex.strip_prefix('#').filter(|h| h.len() == 6).ok_or_else(|| format!("bad color {hex}"))?;
+    let n = u32::from_str_radix(h, 16).map_err(|_| format!("bad color {hex}"))?;
+    let (r, g, b) = ((n >> 16) & 0xFF, (n >> 8) & 0xFF, n & 0xFF);
+    let v = 0xFF00_0000 | (b << 16) | (g << 8) | r;
+    Ok(if v == 0xFFFF_FFFF { "nil".into() } else { v.to_string() })
+}
+
+impl Save {
+    pub fn set_colors(&mut self, colors: &[Option<String>]) -> Result<()> {
+        if colors.len() > 64 {
+            return Err("at most 64 color slots".into());
+        }
+        let vals: Result<Vec<String>> = colors.iter().map(|c| c.as_deref().map_or(Ok("0".to_string()), color_to_text)).collect();
+        set_array(self.economy_mut()?, "user_colors", &vals?);
+        Ok(())
+    }
+}
+
 // ---------- value helpers ----------
 
 /// Game floats are either plain (`0.5`, `3`) or `&` + 8 hex digits of the f32 bits.
@@ -101,6 +132,11 @@ pub struct Overview {
     pub skills: Vec<(String, i64)>,
     pub loan_limit: i64,
     pub total_distance: i64,
+    pub hq_city: String,
+    /// Your saved paint colors as "#rrggbb"; null is an empty slot.
+    pub colors: Vec<Option<String>>,
+    /// XP needed for each of the first levels; later levels repeat the last step.
+    pub level_steps: Vec<i64>,
 }
 
 /// A loaded save with typed operations.
@@ -135,6 +171,9 @@ impl Save {
             skills: SKILLS.iter().map(|k| (k.to_string(), eco.get_i64(k).unwrap_or(0))).collect(),
             loan_limit: bank.and_then(|b| b.get_i64("loan_limit")).unwrap_or(0),
             total_distance: eco.get_i64("total_distance").unwrap_or(0),
+            hq_city: self.player().and_then(|p| p.get("hq_city")).unwrap_or("").to_string(),
+            colors: eco.array("user_colors").into_iter().map(color_from_text).collect(),
+            level_steps: level_steps(self.game_tag()),
         })
     }
 
@@ -245,6 +284,10 @@ pub enum Action {
     SetGarageSize { id: String, status: i64 },
     SetDriverSkill { id: String, key: String, value: i64 },
     MaxAllDrivers,
+    SetHq { city: String },
+    SetColors { colors: Vec<Option<String>> },
+    RepairPart { id: String, part: String },
+    SetCurrent { id: String },
     SetVisited { ids: Vec<String>, visited: bool },
     SetVisitedAll { game: String, visited: bool },
 }
@@ -263,6 +306,10 @@ impl Save {
             Action::SetGarageSize { id, status } => self.set_garage_size(id, *status),
             Action::SetDriverSkill { id, key, value } => self.set_driver_skill(id, key, *value),
             Action::MaxAllDrivers => Ok(self.max_all_drivers()),
+            Action::SetHq { city } => self.set_hq(city),
+            Action::SetColors { colors } => self.set_colors(colors),
+            Action::RepairPart { id, part } => self.repair_part(id, part),
+            Action::SetCurrent { id } => self.set_current(id),
             Action::SetVisited { ids, visited } => self.set_visited(ids, *visited),
             Action::SetVisitedAll { game, visited } => self.set_visited_all(game, *visited),
         }
@@ -316,6 +363,7 @@ bank : _nameless.bank {
  loan_limit: 100000
 }
 player : _nameless.pl {
+ hq_city: paris
  my_truck: _nameless.t1
  trucks: 1
  trucks[0]: _nameless.t1
@@ -424,6 +472,9 @@ driver_ai : _nameless.d1 {
     fn garage_shrink_and_sell_rules() {
         let mut s = save();
         s.set_garage_size("garage.paris", 3).unwrap();
+        assert!(s.set_garage_size("garage.paris", 0).is_err(), "the HQ cannot be sold");
+        s.set_garage_size("garage.berlin", 2).unwrap();
+        s.set_hq("berlin").unwrap();
         // park a vehicle in slot 4, then try to shrink: refused, nothing changed
         s.named_mut("garage.paris").unwrap().set("vehicles[4]", "_nameless.t1");
         assert!(s.set_garage_size("garage.paris", 2).is_err());
@@ -478,6 +529,64 @@ driver_ai : _nameless.d1 {
         let n = s.0.unit("economy").unwrap().array("visited_cities").len();
         assert_eq!(s.0.unit("economy").unwrap().get_i64("visited_cities"), Some(n as i64));
         assert_eq!(s.0.unit("economy").unwrap().array("visited_cities_count").len(), n);
+    }
+
+    #[test]
+    fn level_table_matches_the_real_save() {
+        let steps = level_steps("ETS2");
+        assert_eq!(level_of(&steps, 0), 0);
+        assert_eq!(level_of(&steps, 199), 0);
+        assert_eq!(level_of(&steps, 200), 1);
+        // the real save sits at the top of level 150 (XP 922499 of 922500)
+        assert_eq!(level_of(&steps, 922_499), 150);
+        assert_eq!(xp_for_level(&steps, 150), 922_499);
+        for l in 0..=160 {
+            assert_eq!(level_of(&steps, xp_for_level(&steps, l)), l, "level {l}");
+        }
+        assert_eq!(level_name(0), "Newbie");
+        assert_eq!(level_name(49), "King of the Road");
+        assert_eq!(level_name(150), "Divine Champion");
+    }
+
+    #[test]
+    fn hq_part_repair_and_current_vehicle() {
+        let mut s = save();
+        assert_eq!(s.overview().unwrap().hq_city, "paris");
+        assert!(s.set_hq("berlin").is_err(), "an unowned garage cannot be the HQ");
+        s.set_garage_size("garage.berlin", 2).unwrap();
+        s.set_hq("berlin").unwrap();
+        assert_eq!(s.overview().unwrap().hq_city, "berlin");
+        assert!(s.garages().iter().find(|g| g.id == "garage.berlin").unwrap().hq);
+
+        s.repair_part("_nameless.t1", "engine").unwrap();
+        let v = &s.vehicles()[0];
+        assert_eq!((v.engine, v.chassis > 0.0), (0.0, true), "only the engine is repaired");
+        s.repair_part("_nameless.t1", "chassis").unwrap();
+        assert_eq!(s.vehicles()[0].chassis, 0.0);
+        assert!(s.repair_part("_nameless.t1", "nonsense").is_err());
+
+        s.set_current("_nameless.tr1").unwrap();
+        assert_eq!(s.0.unit("player").unwrap().get("assigned_trailer"), Some("_nameless.tr1"));
+        s.set_current("_nameless.t1").unwrap();
+        assert_eq!(s.0.unit("player").unwrap().get("assigned_truck"), Some("_nameless.t1"));
+        assert!(s.set_current("_nameless.d1").is_err(), "only your own trucks and trailers");
+    }
+
+    #[test]
+    fn colors_round_trip() {
+        // a real saved color from a game save
+        assert_eq!(color_from_text("4282859322").map(|c| color_to_text(&c).unwrap()), Some("4282859322".to_string()));
+        assert_eq!(color_from_text("0"), None);
+        assert_eq!(color_from_text("nil").as_deref(), Some("#ffffff"));
+        assert_eq!(color_to_text("#ffffff").unwrap(), "nil");
+        assert_eq!(color_to_text("#ff0000").unwrap(), "4278190335"); // red: 0xFF0000FF
+        assert!(color_to_text("red").is_err());
+        let mut s = save();
+        s.set_colors(&[Some("#102030".into()), None, Some("#ffffff".into())]).unwrap();
+        let o = s.overview().unwrap();
+        assert_eq!(o.colors, vec![Some("#102030".to_string()), None, Some("#ffffff".to_string())]);
+        assert_eq!(s.0.unit("economy").unwrap().get("user_colors"), Some("3"));
+        assert!(s.set_colors(&vec![None; 65]).is_err());
     }
 
     #[test]

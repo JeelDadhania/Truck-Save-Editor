@@ -57,6 +57,7 @@ function unqueue(key) {
 function clearPending() {
   pending.clear();
   cityEdits.clear();
+  pendingXp = null;
   refreshApply();
 }
 
@@ -103,7 +104,7 @@ async function openSave(p, s, btn) {
   if (pending.size && !confirm("Discard unsaved changes?")) return;
   try {
     const data = await invoke("load_save", { dir: s.dir });
-    cur = { dir: s.dir, game: p.game, data };
+    cur = { dir: s.dir, game: p.game, profile: p, data };
     clearPending();
     document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
     btn.classList.add("on");
@@ -160,7 +161,7 @@ const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garage
 
 async function render() {
   $("tabs").replaceChildren(
-    ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, label))
+    ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, label, k === "backups" && newTag()))
   );
   const panel = $("panel");
   panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, cities: citiesTab, drivers: driversTab, backups: backupsTab }[tab]());
@@ -171,36 +172,125 @@ function field(label, input, hint) {
 }
 
 // ---- Profile ----
-function profileTab() {
+const newTag = () => h("span", { class: "newtag" }, "NEW");
+let pendingXp = null;
+
+async function profileTab() {
   const o = cur.data.overview;
+  const steps = o.level_steps;
+  const xpNow = () => (pendingXp !== null ? pendingXp : o.xp);
+
+  // --- company card: photo, name, money, HQ, loan ---
+  const avatar = h("div", { class: "avatar" });
+  avatar.innerHTML = AVATAR_PLACEHOLDER;
+  invoke("get_avatar", { path: cur.profile.path }).then((url) => { if (url) { avatar.innerHTML = ""; avatar.append(h("img", { src: url, alt: "Profile photo" })); } });
+  const file = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => {
+    const f = file.files[0]; if (!f) return;
+    try {
+      const bmp = await createImageBitmap(f);
+      const c = document.createElement("canvas"); c.width = c.height = 128;
+      const side = Math.min(bmp.width, bmp.height);
+      c.getContext("2d").drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 128, 128);
+      const b64 = c.toDataURL("image/png").split(",")[1];
+      await invoke("set_avatar", { path: cur.profile.path, pngBase64: b64 });
+      avatar.innerHTML = ""; avatar.append(h("img", { src: c.toDataURL("image/png"), alt: "Profile photo" }));
+      toast("Profile photo saved");
+    } catch (e) { toast(String(e), true); }
+  } });
+  const info = await invoke("profile_info", { path: cur.profile.path }).catch(() => ({ company: "" }));
+  const company = h("input", { value: info.company, maxLength: 20 });
   const preview = h("small", {}, fmt(o.money));
   const money = h("input", { type: "number", min: 0, step: 1000, value: o.money, oninput: () => { queue("money", { do: "set_money", value: num(money) }); preview.textContent = fmt(num(money)); } });
-  const xp = h("input", { type: "number", min: 0, value: o.xp, oninput: () => queue("xp", { do: "set_xp", value: num(xp) }) });
+  const owned = cur.data.garages.filter((g) => g.status);
+  const hqSel = h("select", { onchange: () => queue("hq", { do: "set_hq", city: hqSel.value }) },
+    owned.map((g) => h("option", { value: g.id.split(".").pop(), selected: g.id.split(".").pop() === o.hq_city }, g.city)));
   const loan = h("input", { type: "number", min: 0, step: 10000, value: o.loan_limit, oninput: () => queue("loan", { do: "set_loan_limit", value: num(loan) }) });
-  const selects = [];
-  const skillCards = o.skills.map(([key, val]) => {
-    const isAdr = key === "adr";
-    const level = isAdr ? [...val.toString(2)].filter((c) => c === "1").length : Math.min(6, val);
-    const sel = h("select", {
-      onchange: () => queue("skill:" + key, { do: "set_skill", key, value: isAdr ? (1 << +sel.value) - 1 : +sel.value }),
-    }, [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === level }, "Level " + n)));
-    selects.push([key, sel]);
-    return field(SKILLS[key], sel);
+  const companyCard = h("div", { class: "company" },
+    h("div", { class: "avwrap" }, avatar, file,
+      h("button", { class: "ghost small", onclick: () => file.click() }, "Change photo ", newTag())),
+    h("div", { class: "cgrid" },
+      h("label", { class: "card" }, h("span", {}, "Company name"), company,
+        h("button", { class: "ghost small", onclick: async () => { try { await invoke("set_company", { path: cur.profile.path, name: company.value }); toast("Company name saved"); } catch (e) { toast(String(e), true); } } }, "Save name")),
+      field("Account money", money, preview),
+      field("HQ city", hqSel, "Only cities where you own a garage"),
+      field("Loan limit", loan)));
+
+  // --- level hero ---
+  const hero = h("div", { class: "hero" });
+  const xpInput = h("input", { type: "number", min: 0, value: xpNow(), oninput: () => setXp(num(xpInput), false) });
+  const setXp = (xp, syncInput = true) => {
+    pendingXp = Math.max(0, Math.round(xp));
+    queue("xp", { do: "set_xp", value: pendingXp });
+    if (syncInput) xpInput.value = pendingXp;
+    drawHero();
+  };
+  const lvlBtn = (label, to) => h("button", { class: "ghost", onclick: () => setXp(xpTopOf(steps, Math.max(0, Math.min(150, to())))) }, label);
+  function drawHero() {
+    const xp = xpNow(), l = levelOf(steps, xp), [, name, color] = levelTitle(l);
+    const a = xpStart(steps, l), b = a + stepOf(steps, l);
+    hero.replaceChildren(
+      h("div", { class: "lvl", style: `color:${color}` }, String(l)),
+      h("div", { class: "lvlmain" },
+        h("div", { class: "lvlname", style: `color:${color}` }, name),
+        h("div", { class: "lvlbar" }, h("i", { style: `width:${Math.min(100, ((xp - a) / (b - a)) * 100)}%;background:${color}` })),
+        h("small", {}, `${fmt(xp)} XP · next level at ${fmt(b)}`)),
+      h("div", { class: "lvlbtns" },
+        lvlBtn("MIN", () => 0), lvlBtn("−10", () => l - 10), lvlBtn("−1", () => l - 1), lvlBtn("+1", () => l + 1), lvlBtn("+10", () => l + 10), lvlBtn("MAX", () => 150)));
+  }
+  drawHero();
+
+  // --- skills with icons ---
+  const skillRows = o.skills.map(([key, val]) => {
+    const q = () => { const p = pending.get("skill:" + key); return p ? p.value : val; };
+    const row = h("div", { class: "skillrow" });
+    const draw = () => {
+      const v = q();
+      row.replaceChildren(
+        h("div", { class: "skillicon" }, skillIcon(key)),
+        h("div", { class: "skillbody" },
+          h("div", { class: "skilltitle" }, SKILLS[key], key === "adr" && h("small", {}, ` ${[...v.toString(2)].filter((c) => c === "1").length} of 6 classes`)),
+          key === "adr"
+            ? h("div", { class: "tiles" }, ADR_CLASSES.map((c, i) => h("button", { class: "tile" + (v & (1 << i) ? " on" : ""), title: c.name, onclick: () => { queue("skill:" + key, { do: "set_skill", key, value: v ^ (1 << i) }); draw(); } }, adrTile(c, v & (1 << i)))))
+            : h("div", { class: "pips" }, [1, 2, 3, 4, 5, 6].map((n) => h("button", { class: "pip" + (n <= v ? " on" : ""), title: "Level " + n, onclick: () => { queue("skill:" + key, { do: "set_skill", key, value: v === n ? n - 1 : n }); draw(); } })))));
+    };
+    draw();
+    return row;
   });
-  const maxAll = h("button", {
-    class: "ghost",
-    onclick: () => selects.forEach(([key, sel]) => { sel.value = 6; sel.dispatchEvent(new Event("change")); }),
-  }, "Max all skills");
+  const maxAll = h("button", { class: "ghost small", onclick: () => { o.skills.forEach(([key]) => queue("skill:" + key, { do: "set_skill", key, value: key === "adr" ? 63 : 6 })); toast("All skills set to max (save to apply)"); render(); } }, "Max all skills");
+
+  // --- saved colors ---
+  const colors = (pending.get("colors")?.colors || o.colors).slice();
+  const grid = h("div", { class: "swatches" });
+  const share = h("div", { class: "row tight" });
+  let useBtn;
+  const pushColors = () => { queue("colors", { do: "set_colors", colors: colors.slice() }); drawColors(); };
+  function drawColors() {
+    grid.replaceChildren(...colors.map((c, i) => {
+      const pick = h("input", { type: "color", value: c || "#000000", oninput: () => { colors[i] = pick.value; queue("colors", { do: "set_colors", colors: colors.slice() }); sw.style.background = pick.value; sw.classList.remove("empty"); } });
+      const sw = h("label", { class: "swatch" + (c ? "" : " empty"), style: c ? `background:${c}` : "", title: c || "Empty slot: click to choose a color" }, pick,
+        c && h("button", { class: "swx", title: "Empty this slot", onclick: (e) => { e.preventDefault(); colors[i] = null; pushColors(); } }, "×"));
+      return sw;
+    }));
+  }
+  const paste = h("textarea", { class: "paste", placeholder: "Paste colors here, like #ff0000, #00ff00, -  (a dash is an empty slot)", hidden: true });
+  share.append(
+    h("button", { class: "ghost small", onclick: () => { colors.push(null); pushColors(); } }, "+ slot"),
+    h("button", { class: "ghost small", onclick: async () => { try { await navigator.clipboard.writeText(colors.map((c) => c || "-").join(", ")); toast("Colors copied"); } catch { paste.hidden = false; paste.value = colors.map((c) => c || "-").join(", "); paste.select(); } } }, "Copy colors ", newTag()),
+    h("button", { class: "ghost small", onclick: () => { paste.hidden = !paste.hidden; useBtn.hidden = paste.hidden; paste.focus(); } }, "Paste colors ", newTag()),
+    useBtn = h("button", { class: "small", hidden: true, onclick: () => {
+      if (paste.hidden) return;
+      const parsed = paste.value.split(/[\s,;]+/).filter(Boolean).map((t) => (/^#[0-9a-f]{6}$/i.test(t) ? t.toLowerCase() : null));
+      if (!parsed.length) return toast("No colors found in that text", true);
+      colors.splice(0, colors.length, ...parsed.slice(0, 64)); paste.hidden = true; pushColors(); toast("Colors pasted (save to apply)");
+    } }, "Use pasted colors"));
+  drawColors();
+
   return h("div", {},
-    h("div", { class: "cards" },
-      field("Money", money, preview),
-      field("Experience points", xp),
-      field("Loan limit", loan),
-      h("div", { class: "card" }, h("span", {}, "Distance driven"), h("b", {}, fmt(o.total_distance) + " km"))
-    ),
-    h("h3", {}, "Skills", maxAll),
-    h("div", { class: "cards" }, skillCards)
-  );
+    companyCard,
+    h("h3", {}, "Level"), hero, h("div", { class: "row" }, h("span", { class: "dim" }, "Exact XP"), h("div", { class: "xpbox" }, xpInput)),
+    h("h3", {}, "Skills", maxAll), h("div", { class: "skills" }, skillRows),
+    h("h3", {}, "Your saved colors ", newTag()), h("p", { class: "explain" }, "The paint colors saved in your profile. Click a swatch to change it. Copy and paste moves colors between profiles."),
+    grid, share, paste);
 }
 
 // ---- shared bits ----
@@ -212,14 +302,17 @@ const note = (text) => h("p", { class: "explain" }, text);
 
 // ---- Trucks ----
 const pct = (v) => Math.round(v * 100);
-function bar(label, v, good) {
+const WRENCH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>';
+function bar(label, v, good, onRepair) {
   const p = pct(v);
   const tone = good ? (p < 25 ? "bad" : p < 60 ? "mid" : "ok") : p > 50 ? "bad" : p > 20 ? "mid" : "ok";
-  return h("div", { class: "bar" }, h("span", {}, label), h("i", {}, h("u", { class: tone, style: `width:${Math.min(100, p)}%` })), h("b", {}, p + "%"));
+  const fix = onRepair && h("button", { class: "wrench", title: "Repair " + label.toLowerCase(), disabled: p === 0, onclick: onRepair });
+  if (fix) fix.innerHTML = WRENCH;
+  return h("div", { class: "bar" }, h("span", {}, label), h("i", {}, h("u", { class: tone, style: `width:${Math.min(100, p)}%` })), h("b", {}, p + "%"), fix || h("span"));
 }
 
 let vehView = "all", vehSort = "name";
-const wearOf = (v) => Math.max(v.engine, v.transmission, v.cabin, v.chassis);
+const wearOf = (v) => Math.max(v.engine, v.transmission, v.cabin, v.chassis, v.wheels);
 
 function trucksTab() {
   const all = cur.data.vehicles;
@@ -230,32 +323,37 @@ function trucksTab() {
   const sortSel = h("select", { onchange: () => { vehSort = sortSel.value; render(); } },
     [["name", "Sort: name"], ["wear", "Sort: most worn"], ["odometer", "Sort: most driven"]].map(([k, l]) => h("option", { value: k, selected: k === vehSort }, l)));
   return h("div", {},
-    note("Your company's trucks and trailers. Each shows its model, where it is stored and who drives it."),
+    note("Your company's trucks and trailers. Each shows its model, where it is stored and who drives it. Use the wrench to repair one part, or Repair to fix the whole vehicle."),
     h("div", { class: "row" },
       seg([["all", `All (${count("all")})`], ["truck", `Trucks (${count("truck")})`], ["trailer", `Trailers (${count("trailer")})`]], vehView, (k) => { vehView = k; render(); }),
       sortSel,
-      h("button", { onclick: () => { queue("repair_all", { do: "repair_all" }); toast("Repair everything queued"); } }, "Repair everything")),
+      h("button", { onclick: () => { queue("repair_all", { do: "repair_all" }); toast("Repair everything queued"); } }, "Repair everything ", newTag())),
     h("div", { class: "cards wide" }, list.map(vehicleCard)));
 }
 
 function vehicleCard(x) {
   const plate = h("input", { value: x.plate, maxLength: 12, oninput: () => queue("plate:" + x.id, { do: "set_plate", id: x.id, text: plate.value }) });
   const fact = (k, v, dim) => h("div", { class: "fact" }, h("span", {}, k), h("b", { class: dim ? "dim" : "" }, v));
-  return h("div", { class: "card veh" },
+  const part = (p) => () => { queue(`part:${x.id}:${p}`, { do: "repair_part", id: x.id, part: p }); toast("Repair queued"); render(); };
+  const queuedPart = (p) => pending.has(`part:${x.id}:${p}`) || pending.has(`repair:${x.id}`) || pending.has("repair_all");
+  const w = (p, v) => (queuedPart(p) ? 0 : v);
+  return h("div", { class: "card veh" + (x.current ? " current" : "") },
     h("div", { class: "vhead" },
       h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail)),
-      badge(x.kind === "truck" ? "Truck" : "Trailer", x.kind)),
+      h("div", {}, x.current && badge("Current", "hq"), badge(x.kind === "truck" ? "Truck" : "Trailer", x.kind))),
     h("div", { class: "facts" },
       fact("Stored in", x.garage ? x.garage + " garage" : "Not in a garage", !x.garage),
       fact("Driver", x.driver || "Nobody", !x.driver),
       fact("Driven", fmt(x.odometer) + " km")),
-    x.kind === "truck" && [bar("Engine wear", x.engine), bar("Transmission", x.transmission), bar("Cabin", x.cabin)],
-    bar(x.kind === "truck" ? "Chassis wear" : "Body wear", x.chassis),
+    x.kind === "truck" && [bar("Engine", w("engine", x.engine), false, part("engine")), bar("Transmission", w("transmission", x.transmission), false, part("transmission")), bar("Cabin", w("cabin", x.cabin), false, part("cabin"))],
+    bar(x.kind === "truck" ? "Chassis" : "Body", w(x.kind === "truck" ? "chassis" : "body", x.chassis), false, part(x.kind === "truck" ? "chassis" : "body")),
+    bar("Wheels", w("wheels", x.wheels), false, part("wheels")),
     x.fuel != null && bar("Fuel", x.fuel, true),
     field("License plate", plate),
     h("div", { class: "row tight" },
-      h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); toast("Repair queued"); } }, "Repair"),
-      x.fuel != null && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); toast("Refuel queued"); } }, "Fill tank")));
+      h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); toast("Repair queued"); render(); } }, "Repair all parts"),
+      x.fuel != null && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); toast("Refuel queued"); } }, "Fill tank"),
+      !x.current && h("button", { class: "ghost", onclick: () => { queue("current:" + x.kind, { do: "set_current", id: x.id }); toast(`Will become your current ${x.kind}`); } }, "Set as current")));
 }
 
 // ---- Cities ----
@@ -339,8 +437,8 @@ function garagesTab() {
     note("Pick a size to buy, upgrade, downgrade or sell a garage. Making one smaller or selling it only works while the slots that would disappear are empty. The HQ cannot be sold."),
     h("div", { class: "row" }, segBox, search),
     h("div", { class: "row" },
-      h("button", { onclick: queueAll((x) => !x.status, 3, "Buying every garage as Large") }, "Buy all missing (Large)"),
-      h("button", { class: "ghost", onclick: queueAll((x) => x.status && x.capacity < 5, 3, "Upgrading every garage to Large") }, "Upgrade all to Large")),
+      h("button", { onclick: queueAll((x) => !x.status, 3, "Buying every garage as Large") }, "Buy all missing (Large) ", newTag()),
+      h("button", { class: "ghost", onclick: queueAll((x) => x.status && x.capacity < 5, 3, "Upgrading every garage to Large") }, "Upgrade all to Large ", newTag())),
     h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "City"), h("th", {}, ""), h("th", {}, "Contents"), h("th", {}, "Size"))), body));
 }
 
@@ -383,7 +481,7 @@ function driversTab() {
     note("Besides you, the game keeps a pool of drivers that can be hired. You can change the skills of hired drivers and of drivers in the pool. Your own skills are on the Profile tab."),
     h("div", { class: "row" }, segBox, search),
     h("div", { class: "row" },
-      h("button", { onclick: () => { queue("drivers_max", { do: "max_all_drivers" }); toast("All drivers set to max skills"); } }, "Max all drivers"),
+      h("button", { onclick: () => { queue("drivers_max", { do: "max_all_drivers" }); toast("All drivers set to max skills"); } }, "Max all drivers ", newTag()),
       h("button", { class: "ghost", onclick: step(-1) }, "‹"), h("button", { class: "ghost", onclick: step(1) }, "›"), pager),
     h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Home"), h("th", {}, "Truck"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])))), body));
 }
@@ -436,3 +534,10 @@ if (!window.__TAURI__.mock) {
     };
   }).catch(() => {}); // offline, or no release published yet
 }
+
+// ---------- header tools (the old tool's Open Folder and Decrypt) ----------
+$("openf").onclick = () => cur && invoke("open_folder", { path: cur.dir }).catch((e) => toast(String(e), true));
+$("decrypt").onclick = async () => {
+  if (!cur) return;
+  try { toast("Readable copy saved: " + (await invoke("export_readable", { dir: cur.dir }))); } catch (e) { toast(String(e), true); }
+};

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use saveedit::{Action, Save};
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 use tauri_plugin_updater::UpdaterExt;
@@ -247,6 +248,45 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// The profile picture (avatar.png) as a data URL, or nothing if the profile has none.
+#[tauri::command]
+fn get_avatar(path: String) -> Option<String> {
+    let bytes = fs::read(Path::new(&path).join("avatar.png")).ok()?;
+    Some(format!("data:image/png;base64,{}", B64.encode(bytes)))
+}
+
+/// Save a new profile picture. The UI sends a square PNG as base64; the old one is kept as a backup.
+#[tauri::command]
+fn set_avatar(path: String, png_base64: String) -> Result<(), String> {
+    let bytes = B64.decode(png_base64.trim()).map_err(|_| "the image data is not valid".to_string())?;
+    if bytes.len() < 8 || bytes[..8] != [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] || bytes.len() > 2_000_000 {
+        return Err("the picture must be a PNG under 2 MB".into());
+    }
+    let file = Path::new(&path).join("avatar.png");
+    if file.exists() {
+        fs::copy(&file, Path::new(&path).join(format!("avatar.png.backup-{}", now()))).map_err(|e| format!("backup failed: {e}"))?;
+    }
+    fs::write(file, bytes).map_err(|e| format!("write failed: {e}"))
+}
+
+/// Show a folder in File Explorer.
+#[tauri::command]
+fn open_folder(path: String) -> Result<(), String> {
+    if !Path::new(&path).is_dir() {
+        return Err("that folder does not exist".into());
+    }
+    std::process::Command::new("explorer").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Write a readable text copy of the save next to it (the old tool's "Decrypt").
+#[tauri::command]
+fn export_readable(dir: String) -> Result<String, String> {
+    let s = load(&dir)?;
+    let out = Path::new(&dir).join("game.readable.txt");
+    fs::write(&out, s.0.to_text()).map_err(|e| format!("write failed: {e}"))?;
+    Ok(out.to_string_lossy().into())
+}
+
 #[tauri::command]
 fn list_backups(dir: String) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(&dir)
@@ -277,7 +317,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, list_backups, restore_backup])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }
