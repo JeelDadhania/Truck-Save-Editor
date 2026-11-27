@@ -343,3 +343,13 @@ button.ghost.langblank { font-size: 13px; font-weight: 400; }
 .wbtn:last-child { border-right: 0 !important; }
 .wbtn svg { stroke-width: 1.1; }
 .wbtn .ico { width: 16px !important; height: 16px !important; }
+
+/* top-right cells like the launcher: icon only, thin dividers, full height */
+.cells { display: flex; align-self: stretch; margin-right: -14px; margin-left: 8px; }
+.cell { width: 60px; height: 100%; min-height: 0 !important; padding: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink2); display: grid; place-items: center; }
+.cell .ico { width: 18px !important; height: 18px !important; margin: 0; }
+.cell svg { stroke-width: 1.2; }
+.cell:hover { background: var(--hover); color: var(--text); }
+.cell.wclose:hover { background: #e5484d; color: #fff; }
+.cells .wctl { display: flex; margin: 0; border: 0; }
+.cells .wctl[hidden] { display: none; }

@@ -102,6 +102,7 @@ const ICONS = {
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  restore: '<rect x="5" y="9" width="10" height="10"/><path d="M9 9V5h10v10h-5"/>',
   min: '<path d="M5 12h14"/>',
   max: '<rect x="5" y="5" width="14" height="14"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -142,6 +143,9 @@ function flagSelect(items, value, onpick) {
   const win = w();
   document.querySelector(".wctl").hidden = false;
   document.getElementById("wMin").onclick = () => win.minimize();
-  document.getElementById("wMax").onclick = () => win.toggleMaximize();
+  const maxBtn = document.getElementById("wMax");
+  const sync = async () => { const m = await win.isMaximized(); maxBtn.replaceChildren(ic(m ? "restore" : "max", 18)); maxBtn.title = m ? "Restore" : "Maximize"; };
+  maxBtn.onclick = () => win.toggleMaximize();
+  win.onResized(sync); sync();
   document.getElementById("wClose").onclick = () => win.close();
 })();
