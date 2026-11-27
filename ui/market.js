@@ -2,10 +2,12 @@
 let marketCache = null;
 async function loadMarket() {
   if (!marketCache || marketCache.dir !== cur.dir || marketCache.data === null) {
-    marketCache = { dir: cur.dir, data: await invoke("get_market", { dir: cur.dir }) };
+    marketCache = { dir: cur.dir, data: await invoke("get_market", { dir: cur.dir }), countries: new Map() };
+    try { (await invoke("get_cities", { dir: cur.dir, game: cur.game })).forEach((c) => marketCache.countries.set(c.id, c.country)); } catch {}
   }
   return marketCache.data;
 }
+const countryOfCity = (id) => marketCache?.countries?.get(id) || "";
 const hm = (min) => (min < 0 ? "overdue" : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} m`);
 const URGENCY = ["Standard", "Important", "Urgent"];
 const cityOptions = (companies, only) => {
@@ -43,7 +45,7 @@ async function cargoTab() {
   };
   const setOne = (c, mode) => () => { unqueue("seeds:city:" + cmCity); queue("seeds:" + c.id, { do: "set_cargo_seeds", companies: [c.id], mode }); toast("Queued"); render(); };
   const card = (c) => h("div", { class: "card veh" },
-    h("div", { class: "vhead" }, h("b", { class: "vname" }, coName(c)), badge(`${c.slots} offer slots`)),
+    h("div", { class: "vhead" }, h("div", { class: "vtitle" }, brandTile(coName(c)), h("div", {}, h("b", { class: "vname" }, coName(c)), h("small", { class: "block" }, countryOfCity(c.city_id) ? countryTag(countryOfCity(c.city_id)) : cityNm(c.city_id, c.city)))), badge(`${c.slots} offer slots`)),
     status(c) && h("small", { class: "pendingnote" }, status(c)),
     h("div", { class: "seeds" }, h("span", { class: "dim" }, "Cargo seeds (when the game next rolls cargo)"),
       c.seeds.length ? h("div", { class: "seedlist" }, c.seeds.map((t) => h("span", { class: "seed" }, hm(t - m.game_time)))) : h("small", { class: "dim" }, "None: the game will roll new ones")),
@@ -58,7 +60,7 @@ async function cargoTab() {
       h("button", { class: "ghost", onclick: setOne(c, "random") }, "Randomize cargo list")));
   return h("div", {},
     note("Each company decides which cargo it offers from its cargo seeds. Reset makes the game roll a fresh list. Randomize sets new random seeds, so the offers change. The table shows what is offered now."),
-    h("div", { class: "row" }, sel,
+    h("div", { class: "row" }, sel, countryOfCity(cmCity) ? countryTag(countryOfCity(cmCity)) : null,
       h("button", { onclick: setCity("reset") }, "Reset all in this city"),
       h("button", { class: "ghost", onclick: setCity("random") }, "Randomize all in this city")),
     h("div", { class: "cards wide" }, inCity.map(card)));
