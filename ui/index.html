@@ -13,13 +13,12 @@
     <span id="ver"></span>
     <span class="grow"></span>
     <button id="update" hidden></button>
-    <button id="settingsBtn" class="ghost" data-t>Settings</button><button id="langBtn" class="ghost" data-t>Language</button><button id="helpBtn" class="ghost" data-t>Help</button>
+    <button id="settingsBtn" class="ghost tb"><i data-ic="settings"></i><span data-t>Settings</span></button><button id="langBtn" class="ghost tb"><i data-ic="globe"></i><span data-t>Language</span></button><button id="helpBtn" class="ghost tb"><i data-ic="help"></i><span data-t>Help</span></button>
   </header>
   <div id="shell">
   <aside>
-    <div id="profiles"></div>
     <div id="folders"></div>
-    <button id="rescan" class="ghost" data-t>Rescan profiles</button>
+    <div id="profiles"></div>
     </aside>
   <main>
     <div id="empty">
@@ -32,7 +31,7 @@
     <section id="editor" hidden>
       <header>
         <div><span id="crumb"></span><h2 id="title"></h2></div>
-        <div class="hbtns"><button id="openf" class="ghost" data-t>Open folder</button><button id="decrypt" class="ghost" data-t>Readable copy</button><button id="apply" disabled>No changes</button></div>
+        <div class="hbtns"><button id="openf" class="ghost tb"><i data-ic="folder"></i><span data-t>Open folder</span></button><button id="decrypt" class="ghost tb"><i data-ic="copy"></i><span data-t>Readable copy</span></button><button id="apply" disabled>No changes</button></div>
       </header>
       <nav id="tabs"></nav>
       <div id="panel"></div>
@@ -43,6 +42,7 @@
   <script src="mock.js"></script>
   <script src="i18n.js"></script>
   <script src="icons.js"></script>
+  <script src="visual.js"></script>
   <script src="app.js"></script>
   <script src="market.js"></script>
   <script src="parts.js"></script>

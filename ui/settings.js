@@ -33,14 +33,12 @@ function openSettings() {
     return s;
   };
   const modal = h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
-    h("div", { class: "dialog" },
-      h("h2", {}, "Settings"),
+    dlg("Settings", "Display only", [
       h("p", { class: "dim" }, "These only change how numbers are shown. Your saves always keep the game's own units."),
-      row("Language", h("button", { class: "ghost", onclick: () => { document.getElementById("modal")?.remove(); openLanguage(); } }, langLabel((LANGS.find((l) => l[0] === I18N.lang) || [0, I18N.lang])[1]))),
-      row("Distance", openSettings.dist()),
-      row("Money shown as (Euro Truck Simulator 2)", curSel("ETS2"), "Converts the game's euros for display"),
-      row("Money shown as (American Truck Simulator)", curSel("ATS")),
-      h("div", { class: "row" }, h("button", { onclick: close }, "Done"))));
+      dsec("Language", row("Language", h("button", { class: "ghost", onclick: () => { document.getElementById("modal")?.remove(); openLanguage(); } }, langLabel((LANGS.find((l) => l[0] === I18N.lang) || [0, I18N.lang])[1])))),
+      dsec("Units", row("Distance", openSettings.dist())),
+      dsec("Money", row("Money shown as (Euro Truck Simulator 2)", curSel("ETS2"), "Converts the game's euros for display"), row("Money shown as (American Truck Simulator)", curSel("ATS")))],
+      close, { foot: h("button", { onclick: close }, "Done") }));
   document.body.append(modal);
 }
 
@@ -68,12 +66,10 @@ async function openLanguage() {
     h("span", { class: "langname" }, label), code === I18N.lang && h("span", { class: "dim" }, "✓"));
   const customOnly = I18N.custom.filter((c) => !LANGS.some((l) => l[0] === c.code));
   document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
-    h("div", { class: "dialog" },
-      h("h2", {}, "Language"),
-      blank,
-      h("div", { class: "langlist" },
+    dlg("Language", `${LANGS.length} ${tr("languages")}`, [
+      dsec("Translation", blank),
+      dsec("Choose a language", h("div", { class: "langlist" },
         LANGS.map(([code, tag]) => item(code, langLabel(tag), flagOf(code))),
-        customOnly.map((c) => item(c.code, c.name, null))),
-      h("div", { class: "row" }, h("button", { class: "ghost", onclick: close }, "Close")))));
+        customOnly.map((c) => item(c.code, c.name, null))))], close)));
 }
 document.getElementById("langBtn").onclick = openLanguage;

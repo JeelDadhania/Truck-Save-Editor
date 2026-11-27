@@ -79,30 +79,41 @@ async function renderFolders() {
     try { await invoke("add_folder", { path: dir, game: game.value }); await scan(); } catch (e) { toast(String(e), true); }
   };
   $("folders").replaceChildren(
-    h("h3", {}, "Custom folders"),
-    ...list.map((f) => h("div", { class: "folder", title: f.path }, h("span", { class: "tag" }, f.game), h("code", {}, f.path),
+    h("div", { class: "sidehead" }, h("h3", {}, "Custom folders"), h("button", { class: "ghost small", onclick: () => scan() }, ic("refresh", 13), "Rescan")),
+    ...list.map((f) => h("div", { class: "folder", title: f.path }, gameIcon(f.game), h("code", {}, f.path),
       h("button", { class: "x", title: "Remove", onclick: async () => { await invoke("remove_folder", { path: f.path }); scan(); } }, "×"))),
-    h("div", { class: "row tight" }, game, h("button", { class: "ghost", onclick: add }, "Add folder…"))
+    h("div", { class: "row tight" }, game, h("button", { class: "ghost small", onclick: add }, ic("plus", 13), "Add folder…"))
   );
 }
 
 // ---------- sidebar ----------
-async function scan() {
+let selPath = null;
+const profileLabel = (p) => h("span", { class: "plabel" }, h("b", { class: "pname" }, p.name), gameIcon(p.game),
+  p.steam && h("span", { title: "Steam Cloud profile: turn off Steam Cloud for the game, or the cloud copy can overwrite your edits" }, steamIcon()),
+  p.custom && h("span", { class: "tag" }, "custom"));
+
+function renderProfiles() {
   const list = $("profiles");
-  list.replaceChildren();
+  const profiles = profilesCache;
+  if (!profiles.length) return list.replaceChildren(h("p", { class: "dim" }, "No profiles found"));
+  const sel = profiles.find((p) => p.path === selPath) || profiles.find((p) => p.saves.length) || profiles[0];
+  selPath = sel.path;
+  const menu = h("div", { class: "pmenu", hidden: true },
+    profiles.map((p) => h("button", { class: "pitem" + (p === sel ? " on" : ""), onclick: () => { selPath = p.path; renderProfiles(); } }, profileLabel(p), h("small", {}, `${p.saves.length} ${tr("saves")}`))));
+  const pick = h("button", { class: "pick", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, profileLabel(sel), h("span", { class: "chev" }, "▾"));
+  document.addEventListener("click", () => (menu.hidden = true), { once: true });
+  list.replaceChildren(...[
+    h("div", { class: "sidehead" }, h("h3", {}, "Profile"), h("button", { class: "ghost small", onclick: () => openProfile(sel) }, "Profile settings")),
+    h("div", { class: "pickwrap" }, pick, menu),
+    h("div", { class: "sidehead" }, h("h3", {}, "Saves"), h("small", {}, String(sel.saves.length))),
+    !sel.saves.length && h("div", { class: "nosaves" }, "No saves"),
+    sel.saves.map((s) => h("button", { class: "save" + (cur && cur.dir === s.dir ? " on" : ""), onclick: (e) => openSave(sel, s, e.currentTarget) }, h("span", {}, s.name), h("small", {}, ago(s.modified))))].flat().filter(Boolean));
+}
+
+async function scan() {
   renderFolders();
-  const profiles = await invoke("scan_profiles");
-  profilesCache = profiles;
-  if (!profiles.length) list.append(h("p", { class: "tag" }, "No profiles found"));
-  for (const p of profiles) {
-    list.append(
-      h("div", { class: "profile" },
-        h("button", { class: "phead", onclick: () => openProfile(p) }, p.name, h("span", { class: "tag" }, p.game), p.steam && h("span", { class: "tag", title: "Steam Cloud profile: turn off Steam Cloud for the game, or the cloud copy can overwrite your edits" }, "Steam"), p.custom && h("span", { class: "tag" }, "custom")),
-        !p.saves.length && h("div", { class: "save" }, "No saves"),
-        p.saves.map((s) => h("button", { class: "save", onclick: (e) => openSave(p, s, e.currentTarget) }, h("span", {}, s.name), h("small", {}, ago(s.modified))))
-      )
-    );
-  }
+  profilesCache = await invoke("scan_profiles");
+  renderProfiles();
 }
 
 async function openSave(p, s, btn) {
@@ -164,12 +175,13 @@ async function openProfile(p) {
 }
 
 // ---------- tabs ----------
+const TAB_IC = { profile: "user", trucks: "truck", garages: "garage", cities: "pin", drivers: "people", cargo: "box", freight: "route", backups: "backup" };
 const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", cities: "Cities", drivers: "Drivers", cargo: "Cargo market", freight: "Freight market", backups: "Backups" };
 
 async function render() {
   onPending = null;
   $("tabs").replaceChildren(
-    ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, label, k === "backups" && newTag()))
+    ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, ic(TAB_IC[k], 15), label, k === "backups" && newTag()))
   );
   const panel = $("panel");
   panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, cities: citiesTab, drivers: driversTab, cargo: cargoTab, freight: freightTab, backups: backupsTab }[tab]());
@@ -226,6 +238,7 @@ async function profileTab() {
   // --- level hero ---
   const hero = h("div", { class: "hero" });
   const xpInput = h("input", { type: "number", min: 0, value: xpNow(), oninput: () => setXp(num(xpInput), false) });
+  xpInput.className = "xpin";
   const setXp = (xp, syncInput = true) => {
     pendingXp = Math.max(0, Math.round(xp));
     queue("xp", { do: "set_xp", value: pendingXp });
@@ -242,6 +255,7 @@ async function profileTab() {
         h("div", { class: "lvlname", style: `color:${color}` }, name),
         h("div", { class: "lvlbar" }, h("i", { style: `width:${Math.min(100, ((xp - a) / (b - a)) * 100)}%;background:${color}` })),
         h("small", {}, `${fmt(xp)} XP · next level at ${fmt(b)}`)),
+      h("label", { class: "xpfield" }, h("span", {}, "Exact XP"), xpInput),
       h("div", { class: "lvlbtns" },
         lvlBtn("MIN", () => 0), lvlBtn("−10", () => l - 10), lvlBtn("−1", () => l - 1), lvlBtn("+1", () => l + 1), lvlBtn("+10", () => l + 10), lvlBtn("MAX", () => 150)));
   }
@@ -256,7 +270,7 @@ async function profileTab() {
       row.replaceChildren(
         h("div", { class: "skillicon" }, skillIcon(key)),
         h("div", { class: "skillbody" },
-          h("div", { class: "skilltitle" }, SKILLS[key], key === "adr" && h("small", {}, ` ${[...v.toString(2)].filter((c) => c === "1").length} of 6 classes`)),
+          h("div", { class: "skilltitle" }, SKILLS[key], h("small", {}, key === "adr" ? ` ${[...v.toString(2)].filter((c) => c === "1").length} / 6` : ` ${v} / 6`)),
           key === "adr"
             ? h("div", { class: "tiles" }, ADR_CLASSES.map((c, i) => h("button", { class: "tile" + (v & (1 << i) ? " on" : ""), title: c.name, onclick: () => { queue("skill:" + key, { do: "set_skill", key, value: v ^ (1 << i) }); draw(); } }, adrTile(c, v & (1 << i)))))
             : h("div", { class: "pips" }, [1, 2, 3, 4, 5, 6].map((n) => h("button", { class: "pip" + (n <= v ? " on" : ""), title: "Level " + n, onclick: () => { queue("skill:" + key, { do: "set_skill", key, value: v === n ? n - 1 : n }); draw(); } })))));
@@ -270,21 +284,31 @@ async function profileTab() {
 
   // --- saved colors ---
   const colors = (pending.get("colors")?.colors || o.colors).slice();
-  const grid = h("div", { class: "swatches" });
+  const grid = h("div", { class: "cgroups" });
   const share = h("div", { class: "row tight" });
-  let useBtn;
-  const pushColors = () => { queue("colors", { do: "set_colors", colors: colors.slice() }); drawColors(); };
+  const picked = new Set();
+  let useBtn, emptyBtn, delBtn;
+  const pushColors = () => { queue("colors", { do: "set_colors", colors: colors.slice() }); picked.clear(); drawColors(); };
+  const syncPicked = () => { const n = picked.size; emptyBtn.disabled = delBtn.disabled = !n; emptyBtn.firstChild.textContent = delBtn.firstChild.textContent = ""; emptyBtn.replaceChildren(`${tr("Empty selected")}${n ? ` (${n})` : ""}`); delBtn.replaceChildren(`${tr("Delete selected")}${n ? ` (${n})` : ""}`); };
   function drawColors() {
-    grid.replaceChildren(...colors.map((c, i) => {
-      const pick = h("input", { type: "color", value: c || "#000000", oninput: () => { colors[i] = pick.value; queue("colors", { do: "set_colors", colors: colors.slice() }); sw.style.background = pick.value; sw.classList.remove("empty"); } });
-      const sw = h("label", { class: "swatch" + (c ? "" : " empty"), style: c ? `background:${c}` : "", title: c || "Empty slot: click to choose a color" }, pick,
+    const sw = colors.map((c, i) => {
+      const pick = h("input", { type: "color", value: c || "#000000", oninput: () => { colors[i] = pick.value; queue("colors", { do: "set_colors", colors: colors.slice() }); box.style.background = pick.value; box.classList.remove("empty"); } });
+      const chk = h("input", { type: "checkbox", class: "chk swchk", title: "Select this slot", checked: picked.has(i), onchange: () => { chk.checked ? picked.add(i) : picked.delete(i); syncPicked(); } });
+      const box = h("label", { class: "swatch" + (c ? "" : " empty"), style: c ? `background:${c}` : "", title: c || "Empty slot: click to choose a color" }, pick,
         c && h("button", { class: "swx", title: "Empty this slot", onclick: (e) => { e.preventDefault(); colors[i] = null; pushColors(); } }, "×"));
-      return sw;
-    }));
+      return h("div", { class: "swcell" }, h("span", { class: "swno" }, String(i + 1)), chk, box);
+    });
+    const groups = [];
+    for (let i = 0; i < sw.length; i += 4) groups.push(h("div", { class: "cgroup" }, h("div", { class: "dlabel" }, `${tr("Group")} ${i / 4 + 1}`), h("div", { class: "swrow" }, sw.slice(i, i + 4))));
+    grid.replaceChildren(...groups);
+    if (emptyBtn) syncPicked();
   }
   const paste = h("textarea", { class: "paste", placeholder: "Paste colors here, like #ff0000, #00ff00, -  (a dash is an empty slot)", hidden: true });
   share.append(
     h("button", { class: "ghost small", onclick: () => { colors.push(null); pushColors(); } }, "+ slot"),
+    h("button", { class: "ghost small", onclick: () => { colors.forEach((_, i) => picked.add(i)); drawColors(); } }, "Select all"),
+    emptyBtn = h("button", { class: "ghost small", disabled: true, onclick: () => { picked.forEach((i) => (colors[i] = null)); pushColors(); } }, "Empty selected"),
+    delBtn = h("button", { class: "ghost small", disabled: true, onclick: () => { const keep = colors.filter((_, i) => !picked.has(i)); colors.splice(0, colors.length, ...keep); pushColors(); } }, "Delete selected"),
     h("button", { class: "ghost small", onclick: async () => { try { await navigator.clipboard.writeText(colors.map((c) => c || "-").join(", ")); toast("Colors copied"); } catch { paste.hidden = false; paste.value = colors.map((c) => c || "-").join(", "); paste.select(); } } }, "Copy colors ", newTag()),
     h("button", { class: "ghost small", onclick: () => { paste.hidden = !paste.hidden; useBtn.hidden = paste.hidden; paste.focus(); } }, "Paste colors ", newTag()),
     useBtn = h("button", { class: "small", hidden: true, onclick: () => {
@@ -297,7 +321,7 @@ async function profileTab() {
 
   return h("div", {},
     companyCard,
-    h("h3", {}, "Level"), hero, h("div", { class: "row" }, h("span", { class: "dim" }, "Exact XP"), h("div", { class: "xpbox" }, xpInput)),
+    h("h3", {}, "Level"), hero,
     h("h3", {}, "Skills", maxAll), h("div", { class: "skills" }, skillRows),
     h("h3", {}, "Your saved colors ", newTag()), h("p", { class: "explain" }, "The paint colors saved in your profile. Click a swatch to change it. Copy and paste moves colors between profiles."),
     grid, share, paste);
@@ -625,7 +649,6 @@ $("apply").onclick = async () => {
   }
 };
 
-$("rescan").onclick = scan;
 setLang(initialLang(), false).then(() => scan());
 
 // ---------- updates (real app only) ----------

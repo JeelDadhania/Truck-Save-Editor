@@ -40,17 +40,16 @@ function importDialog(p, zip, found) {
   const boxes = found.map((f) => ({ f, c: h("input", { type: "checkbox", class: "chk", checked: true }) }));
   const close = () => document.getElementById("modal")?.remove();
   document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
-    h("div", { class: "dialog" },
-      h("h2", {}, "Import settings"),
-      h("p", { class: "dim" }, `${tr("Into profile")} ${p.name}. ${tr("Close the game first. Existing files are kept as backups.")}`),
-      h("div", { class: "setfiles" }, boxes.map((b) => h("label", { class: "inline" }, b.c, ` ${settingLabel(b.f)}`))),
-      h("div", { class: "row" },
+    dlg("Import settings", `${tr("Into profile")} ${p.name}`, [
+      h("p", { class: "dim" }, tr("Close the game first. Existing files are kept as backups.")),
+      dsec("Files to import", h("div", { class: "setfiles" }, boxes.map((b) => h("label", { class: "inline" }, b.c, ` ${settingLabel(b.f)}`))))],
+      close, { foot: [
         h("button", { onclick: async () => {
           const names = boxes.filter((b) => b.c.checked).map((b) => b.f.name);
           if (!names.length) return toast("Tick at least one file", true);
           try { const n = await invoke("import_settings", { zip, to: p.path, names }); close(); toast(`${tr("Imported")} ${n} ${tr(n === 1 ? "file" : "files")}. ${tr("Old files were kept as backups.")}`); } catch (e) { toast(String(e), true); }
         } }, "Import"),
-        h("button", { class: "ghost", onclick: close }, "Cancel")))));
+        h("button", { class: "ghost", onclick: close }, "Cancel")] })));
 }
 
 // ---------- Help: About, how to use, updates ----------
@@ -120,6 +119,6 @@ function openHelp(startTab = "about") {
     body.replaceChildren(await pages[tab]());
   }
   document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
-    h("div", { class: "dialog wide" }, h("div", { class: "vhead" }, tabs, h("button", { class: "ghost", onclick: close }, "Close")), body)));
+    dlg("Help", "About, how to use, updates", [body], close, { wide: true, headExtra: tabs })));
   draw();
 }

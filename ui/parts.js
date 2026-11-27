@@ -109,11 +109,10 @@ async function openParts(x) {
   const tuningBtn = paste("tuning", "Paste tuning only", "Replaces only the tuning parts. Needs the same chassis and cabin");
 
   const modal = h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
-    h("div", { class: "dialog wide" },
-      h("div", { class: "vhead" }, h("div", {}, h("h2", {}, v.model_name), h("small", { class: "dim" }, `${x.plate || tr("no plate")} · ${v.parts.length} ${tr("parts")}`)), h("button", { class: "ghost", onclick: close }, "Close")),
+    dlg(v.model_name, `${x.plate || tr("no plate")} · ${v.parts.length} ${tr("parts")}`, [
       h("p", { class: "explain" }, "Swap or remove parts, or copy this truck's whole setup onto another truck of the same model, even in another save. Changes are only a preview until you press Save changes. Removed something by mistake? Use Put back."),
       h("div", { class: "row tight" }, copyBtn, wholeBtn, tuningBtn, count, resetBtn),
-      body));
+      body], close, { wide: true }));
   document.body.append(modal);
   draw();
 }
