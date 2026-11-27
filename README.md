@@ -19,7 +19,7 @@ A fast, modern save editor for **Euro Truck Simulator 2** and **American Truck S
 Get the installer from the [Releases](../../releases) page.
 
 ## Safety
-Close the game before editing. Binary-format saves (`g_save_format 1`) are not supported yet; the app offers to switch the game to readable saves. Keep your own backup of important saves.
+Close the game before editing. A backup is made before every change, but keep your own copy of important saves. Edited saves are written as plain text, which the game reads normally.
 
 ## Build from source
 Needs [Rust](https://rustup.rs) and Node.js.
