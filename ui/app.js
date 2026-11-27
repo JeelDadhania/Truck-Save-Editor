@@ -663,13 +663,15 @@ $("apply").onclick = async () => {
   }
 };
 
-setLang(initialLang(), false).then(() => scan()).then(async () => {
+setLang(initialLang(), false).then(() => scan()).then(() => new Promise((r) => (document.readyState === "complete" ? r() : addEventListener("load", r)))).then(async () => {
   // screenshots with the sample data: ?shot=<tab> opens the first save on that tab; shot=settings / help opens that dialog
   const shot = window.__TAURI__.mock && new URLSearchParams(location.search).get("shot");
   if (!shot) return;
   $("ver").textContent = "v0.1.0"; document.querySelector(".wctl").hidden = false;
+  if (shot === "home") return;
   const p = profilesCache.find((x) => x.saves.length);
   await openSave(p, p.saves[0], document.createElement("button"));
+  await new Promise((r) => setTimeout(r, 700)); // let the save finish its first render
   if (TABS[shot]) { tab = shot; await render(); }
   else if (shot === "settings") openSettings();
   else if (shot === "help") openHelp();
