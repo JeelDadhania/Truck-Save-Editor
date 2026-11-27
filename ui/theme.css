@@ -111,3 +111,26 @@ main { overflow-x: hidden; }
 button, select, .search { min-height: 34px; }
 button.small, .row.tight button, h3 button, .x, .wrench, .segb, .tab, .pip, .tile, .swx { min-height: 0; }
 h1, h3, th, .tab, .badge { letter-spacing: .12em; }
+
+/* top bar and layout */
+body { flex-direction: column; }
+#topbar { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--panel); flex: none; }
+#topbar h1 { margin: 0; border: 0; padding: 0; }
+#topbar .grow { flex: 1; }
+#topbar button { min-height: 28px; padding: 5px 12px; }
+#topbar #ver { color: var(--dim); font: 10.5px var(--mono); letter-spacing: .08em; padding-left: 10px; border-left: 1px solid var(--line); margin-left: 6px; }
+#shell { flex: 1; display: flex; min-height: 0; }
+aside > h1 { display: none; }
+
+/* scrollbars */
+* { scrollbar-width: thin; scrollbar-color: #333646 transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2b2e3b; border: 2px solid var(--bg); border-radius: 0; }
+::-webkit-scrollbar-thumb:hover { background: var(--brand); }
+::-webkit-scrollbar-corner { background: transparent; }
+#topbar { margin: 0; }
+#shell main { height: 100%; }
+#settingsBtn { margin-top: 0; }
+.langitem { font-family: var(--font); text-transform: none; letter-spacing: 0; font-size: 13px; }
+.langblank { font-size: 10.5px; }
