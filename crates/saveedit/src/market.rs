@@ -281,7 +281,7 @@ impl Save {
         }
     }
 
-    fn fresh_id(&self) -> String {
+    pub(crate) fn fresh_id(&self) -> String {
         let mut n = 0x1000u32 + self.0.units.len() as u32;
         loop {
             let id = format!("_nameless.2ff.{:x}.{:x}", 0xe000 + (n % 0x1000), n);

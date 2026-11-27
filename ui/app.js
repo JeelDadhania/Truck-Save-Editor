@@ -372,6 +372,7 @@ function vehicleCard(x) {
       h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); toast("Repair queued"); render(); } }, "Repair all parts"),
       x.fuel != null && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); toast("Refuel queued"); } }, "Fill tank"),
       !x.current && h("button", { class: "ghost", onclick: () => { queue("current:" + x.kind, { do: "set_current", id: x.id }); toast(`Will become your current ${x.kind}`); } }, "Set as current"),
+      x.kind === "truck" && h("button", { class: "ghost", title: "See every part, swap or remove tuning, copy this truck's setup to another truck", onclick: () => openParts(x) }, "Parts & tuning ", newTag()),
       h("button", { class: "ghost", title: "Copy this paint job so you can paste it on another truck or trailer", onclick: async () => {
         try { await navigator.clipboard.writeText(await invoke("copy_paint", { dir: cur.dir, id: x.id })); toast("Paint copied"); } catch (e) { toast(String(e), true); }
       } }, "Copy paint"),

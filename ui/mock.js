@@ -41,11 +41,28 @@ if (!window.__TAURI__) {
     cargos: mcargo.map(([id, name, o]) => ({ id, name, options: o.map(([variant, definition, units, fill, truck, seen]) => ({ variant, definition, units, fill, truck, seen })) })),
     distances: [{ from_city: "berlin", to: "kaarfor.paris", km: 1050, ferry_time: 0, ferry_price: 0 }, { from_city: "berlin", to: "trameri.roma", km: 1520, ferry_time: 0, ferry_price: 0 }],
   };
+
+  // sample truck parts
+  const P = (id, group, slot, slot_name, name, value, removable, swappable) => ({ id, class: "x", group, slot, slot_name, name, path: "/p/" + slot + "/" + name.toLowerCase(), value, removable, swappable });
+  db.parts = {
+    model: "scania.r_2016", model_name: "Scania R 2016",
+    parts: [P("p1", "model", "model", "Model", "Data", 0, false, false), P("p2", "core", "engine", "Engine", "Dc13 450", 25560, false, true), P("p3", "core", "transmission", "Transmission", "Opticruise", 18000, false, true), P("p4", "core", "chassis", "Chassis", "4x2", 57000, false, false),
+      P("p5", "tuning", "accessory/f_bumper", "Front bumper", "Shape01 Aero", 1050, true, true), P("p6", "tuning", "accessory/r_mudflap", "Rear mudflap", "Stock", 225, true, true), P("p7", "tuning", "accessory/s_mirror", "Side mirror", "Shape1", 570, true, true),
+      P("p8", "wheels", "wheel/r_hub", "Wheels: Rear hub", "Rear Hub 03", 975, false, false), P("p9", "paint", "paint_job", "Paint job", "Pt 07 D", 27000, false, false)],
+    options: {
+      engine: [["Dc13 450", 25560, 2], ["Dc16 730", 38000, 1]], transmission: [["Opticruise", 18000, 3]],
+      "accessory/f_bumper": [["Shape01 Aero", 1050, 2], ["Shape02 Chrome", 1900, 1]], "accessory/r_mudflap": [["Stock", 225, 3]], "accessory/s_mirror": [["Shape1", 570, 2], ["Digital", 5700, 1]],
+      "accessory/horn": [["Horn 05", 990, 1]], "accessory/sunshld": [["Shape1", 2520, 1]],
+    },
+  };
+  Object.keys(db.parts.options).forEach((k) => { db.parts.options[k] = db.parts.options[k].map(([name, value, seen]) => ({ path: "/p/" + k + "/" + name.toLowerCase(), name, value, seen })); });
   const size = { 0: "Not owned", 6: "Tiny", 2: "Small", 3: "Large" };
   const cap = { 0: 0, 6: 1, 2: 3, 3: 5 };
   const folders = [];
   const handlers = {
     copy_paint: ({ id }) => 'TSE-PAINT1:{"model":"x","path":"","colors":[]}',
+    get_parts: () => structuredClone(db.parts),
+    copy_parts: () => 'TSE-TRUCK1:{"model":"scania.r_2016","parts":[]}',
     get_market: () => structuredClone(db.market),
     get_avatar: () => null,
     set_avatar: () => null,
@@ -76,6 +93,9 @@ if (!window.__TAURI__) {
         else if (a.do === "move_vehicle") { const x = db.vehicles.find((y) => y.id === a.id); const g = db.garages.find((y) => y.id === a.garage); x.garage = g.city; x.garage_id = g.id; }
         else if (a.do === "hire_driver") { const d = db.drivers.find((x) => x.id === a.id); const g = db.garages.find((x) => x.id === a.garage); Object.assign(d, { hired: true, status: "hired", home: g.city }); g.drivers++; }
         else if (a.do === "fire_driver") { const d = db.drivers.find((x) => x.id === a.id); Object.assign(d, { hired: false, status: "pool", home: "", truck: null }); }
+        else if (a.do === "remove_part") { db.parts.parts = db.parts.parts.filter((p) => p.id !== a.part); }
+        else if (a.do === "set_part") { const o = db.parts.options[a.slot].find((q) => q.path === a.path); const i = db.parts.parts.findIndex((p) => p.slot === a.slot); const np = P("n" + Date.now(), "tuning", a.slot, a.slot, o.name, o.value, true, true); np.path = o.path; if (i >= 0) { np.group = db.parts.parts[i].group; np.removable = db.parts.parts[i].removable; np.slot_name = db.parts.parts[i].slot_name; db.parts.parts[i] = np; } else db.parts.parts.push(np); }
+        else if (a.do === "paste_parts") { /* sample: nothing to change */ }
         else if (a.do === "set_hq") db.overview.hq_city = a.city;
         else if (a.do === "set_colors") db.overview.colors = a.colors;
         else if (a.do === "set_current") db.vehicles.forEach((x) => { if (x.kind === db.vehicles.find((y) => y.id === a.id).kind) x.current = x.id === a.id; });

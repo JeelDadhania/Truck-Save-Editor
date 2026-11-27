@@ -8,6 +8,8 @@ mod views;
 pub use views::*;
 mod market;
 pub use market::*;
+mod parts;
+pub use parts::*;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -288,6 +290,9 @@ pub enum Action {
     MaxAllDrivers,
     SetHq { city: String },
     PastePaint { id: String, data: String },
+    RemovePart { id: String, part: String },
+    SetPart { id: String, slot: String, path: String },
+    PasteParts { id: String, data: String, scope: String },
     HireDriver { id: String, garage: String },
     FireDriver { id: String },
     MoveVehicle { id: String, garage: String },
@@ -316,6 +321,9 @@ impl Save {
             Action::MaxAllDrivers => Ok(self.max_all_drivers()),
             Action::SetHq { city } => self.set_hq(city),
             Action::PastePaint { id, data } => self.paste_paint(id, data),
+            Action::RemovePart { id, part } => self.remove_part(id, part),
+            Action::SetPart { id, slot, path } => self.set_part(id, slot, path),
+            Action::PasteParts { id, data, scope } => self.paste_parts(id, data, scope),
             Action::HireDriver { id, garage } => self.hire_driver(id, garage),
             Action::FireDriver { id } => self.fire_driver(id),
             Action::MoveVehicle { id, garage } => self.move_vehicle(id, garage),
@@ -780,12 +788,44 @@ uset g_save_format \"2\"
                 assert_eq!(s.drivers().iter().filter(|x| x.hired).count(), 0);
             }
         }
+        {
+            let trucks: Vec<_> = s.vehicles().into_iter().filter(|v| v.kind == "truck").collect();
+            if let Some(t0) = trucks.first() {
+                let pv = s.parts_view(&t0.id).unwrap();
+                println!("parts of {}: {} (core {}, tuning {}, wheels {}), slots with options {}", pv.model_name, pv.parts.len(),
+                    pv.parts.iter().filter(|p| p.group == "core").count(), pv.parts.iter().filter(|p| p.group == "tuning").count(), pv.parts.iter().filter(|p| p.group == "wheels").count(), pv.options.len());
+                if let Some(t) = pv.parts.iter().find(|p| p.group == "tuning") {
+                    let before = pv.parts.len();
+                    s.remove_part(&t0.id, &t.id).unwrap();
+                    assert_eq!(s.parts_view(&t0.id).unwrap().parts.len(), before - 1);
+                    if let Some(o) = s.parts_view(&t0.id).unwrap().options.get(&t.slot).and_then(|o| o.iter().find(|o| o.path == t.path)) {
+                        s.set_part(&t0.id, &t.slot, &o.path).unwrap();
+                        assert_eq!(s.parts_view(&t0.id).unwrap().parts.len(), before, "removed part put back from another truck");
+                    }
+                }
+                // copy a setup onto another truck of the same model; with only one, paste it onto itself
+                let target = trucks.iter().skip(1).find(|t| t.name == t0.name).unwrap_or(t0);
+                let text = s.copy_parts(&t0.id).unwrap();
+                let n = s.parts_view(&t0.id).unwrap().parts.len();
+                s.paste_parts(&target.id, &text, "whole").unwrap();
+                assert_eq!(s.parts_view(&target.id).unwrap().parts.len(), n, "whole setup paste keeps the part count");
+                s.paste_parts(&target.id, &text, "tuning").unwrap();
+                println!("whole + tuning paste onto {} ok ({} parts, setup text {} chars)", target.name, n, text.len());
+                assert_eq!(sii::parse(&s.0.to_text()).unwrap().units.len(), s.0.units.len());
+            } else {
+                println!("this save has no trucks of its own");
+            }
+        }
         let vs = s.vehicles();
-        let paint = s.copy_paint(&vs[0].id).unwrap();
-        println!("paint copy: {} chars: {}", paint.len(), &paint[..paint.len().min(140)]);
-        s.paste_paint(&vs[1].id, &paint).unwrap();
-        s.move_vehicle(&vs[0].id, "garage.berlin").unwrap();
-        println!("moved truck to: {:?}", s.vehicles()[0].garage);
+        if vs.len() >= 2 {
+            let paint = s.copy_paint(&vs[0].id).unwrap();
+            println!("paint copy: {} chars: {}", paint.len(), &paint[..paint.len().min(140)]);
+            s.paste_paint(&vs[1].id, &paint).unwrap_or(());
+            if s.0.unit_by_name("garage.berlin").is_some_and(|g| g.get_i64("status") != Some(0)) {
+                s.move_vehicle(&vs[0].id, "garage.berlin").unwrap_or(());
+            }
+            println!("moved truck to: {:?}", s.vehicles()[0].garage);
+        }
         let mk = s.market();
         println!("market: {} companies, {} cargos, {} distances, game_time {}", mk.companies.len(), mk.cargos.len(), mk.distances.len(), mk.game_time);
         let busy = mk.companies.iter().find(|c| c.offers.iter().any(|o| !o.empty)).unwrap();

@@ -412,7 +412,7 @@ pub struct VehicleInfo {
 
 impl Save {
     /// The model key ("scania.r_2016") read from the vehicle's parts list.
-    fn vehicle_key(&self, id: &str) -> Option<String> {
+    pub(crate) fn vehicle_key(&self, id: &str) -> Option<String> {
         let u = self.0.unit_by_name(id)?;
         u.array("accessories").iter().find_map(|a| {
             let path = sii::unquote(self.0.unit_by_name(a)?.get("data_path")?);

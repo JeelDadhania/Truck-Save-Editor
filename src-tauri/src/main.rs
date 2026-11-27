@@ -248,6 +248,18 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Every part of a truck, and the parts that could replace them.
+#[tauri::command]
+fn get_parts(dir: String, id: String) -> Result<saveedit::PartsView, String> {
+    load(&dir)?.parts_view(&id)
+}
+
+/// A truck's whole setup as text for copy/paste.
+#[tauri::command]
+fn copy_parts(dir: String, id: String) -> Result<String, String> {
+    load(&dir)?.copy_parts(&id)
+}
+
 /// Paint of one vehicle as text for copy/paste.
 #[tauri::command]
 fn copy_paint(dir: String, id: String) -> Result<String, String> {
@@ -329,7 +341,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

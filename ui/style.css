@@ -188,3 +188,15 @@ table.mini td { padding: 4px 6px; }
 
 .explain.warn { color: #ffd479; background: rgba(255, 159, 28, .08); border: 1px solid rgba(255, 159, 28, .25); border-radius: 10px; padding: 8px 12px; }
 td select { max-width: 150px; }
+
+/* parts editor */
+.dialog.wide { width: min(940px, 94vw); max-height: 88vh; overflow-y: auto; }
+.partsbody section { margin-bottom: 12px; }
+.partsbody h3 { margin: 16px 0 8px; }
+.partrow { display: grid; grid-template-columns: 200px 1fr auto; gap: 12px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.partrow .pslot { color: var(--dim); font-size: 13px; }
+.partrow select { width: 100%; font-size: 13px; }
+.partrow.gone .pname { text-decoration: line-through; opacity: .5; }
+.partrow.changed { background: rgba(255, 159, 28, .08); }
+.addpart { display: flex; gap: 10px; flex-wrap: wrap; }
+.addpart select { flex: 1; min-width: 180px; }
