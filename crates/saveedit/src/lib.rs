@@ -51,8 +51,24 @@ pub fn fmt_f32(v: f32) -> String {
     }
 }
 
-fn unquote(s: &str) -> &str {
-    s.trim_matches('"')
+/// Plate text without its country suffix and formatting tags (`<img ...>` etc become a space).
+fn plain_plate(raw: &str) -> String {
+    let text = raw.rsplit_once('|').map_or(raw, |x| x.0);
+    let (mut out, mut in_tag) = (String::new(), false);
+    for c in text.chars() {
+        match c {
+            '<' => {
+                in_tag = true;
+                if !out.is_empty() && !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            }
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.trim().to_string()
 }
 
 /// Rewrite `key: N` + `key[i]: v` in place (position of the count line is kept).
@@ -199,6 +215,7 @@ pub struct GarageInfo {
 #[derive(Debug, Serialize, Clone)]
 pub struct DriverInfo {
     pub id: String,
+    pub home: String,
     pub skills: Vec<(String, i64)>,
 }
 
@@ -283,7 +300,7 @@ impl Save {
         Some(VehicleInfo {
             id: id.into(),
             kind,
-            plate: unquote(u.get("license_plate").unwrap_or("")).split('|').next().unwrap_or("").into(),
+            plate: plain_plate(&sii::unquote(u.get("license_plate").unwrap_or(""))),
             current: cur("my_truck") || cur("my_trailer"),
             fuel: u.get("fuel_relative").map(parse_f32),
             engine: f("engine_wear"),
@@ -335,15 +352,24 @@ impl Save {
         Ok(())
     }
 
+    /// Replaces the plate text (keeping the country). Special plate formatting is replaced by plain text.
     pub fn set_plate(&mut self, id: &str, text: &str) -> Result<()> {
-        if text.contains('"') || text.contains('|') {
-            return Err("plate cannot contain quotes or |".into());
+        if text.contains('|') || text.contains('<') || text.contains('>') {
+            return Err("plate cannot contain | < or >".into());
         }
         let u = self.named_mut(id)?;
-        let old = unquote(u.get("license_plate").ok_or("vehicle has no plate")?).to_string();
-        let country = old.split_once('|').map(|x| x.1).unwrap_or("");
-        u.set("license_plate", format!("\"{text}|{country}\""));
+        let old = sii::unquote(u.get("license_plate").ok_or("vehicle has no plate")?);
+        let country = old.rsplit_once('|').map(|x| x.1).unwrap_or("");
+        u.set("license_plate", sii::quote(&format!("{text}|{country}")));
         Ok(())
+    }
+
+    pub fn max_all_drivers(&mut self) {
+        for u in self.0.units.iter_mut().filter(|u| u.class == "driver_ai") {
+            for k in SKILLS {
+                u.set(k, if k == "adr" { 63 } else { 6 });
+            }
+        }
     }
 
     // ----- garages -----
@@ -372,7 +398,8 @@ impl Save {
         if cap <= garage_capacity(g.get_i64("status").unwrap_or(0)).unwrap_or(0) {
             return Err("garage is already that size or bigger".into());
         }
-        for key in ["vehicles", "drivers", "trailers"] {
+        // slots are padded with null; the trailers list is not slot-based
+        for key in ["vehicles", "drivers"] {
             let mut a = array_owned(g, key);
             a.resize(cap, "null".into());
             set_array(g, key, &a);
@@ -390,6 +417,7 @@ impl Save {
             .filter(|u| u.class == "driver_ai")
             .map(|u| DriverInfo {
                 id: u.name.clone(),
+                home: u.get("hometown").unwrap_or("").replace('_', " "),
                 skills: SKILLS.iter().map(|k| (k.to_string(), u.get_i64(k).unwrap_or(0))).collect(),
             })
             .collect()
@@ -420,6 +448,7 @@ pub enum Action {
     SetPlate { id: String, text: String },
     UpgradeGarage { id: String, status: i64 },
     SetDriverSkill { id: String, key: String, value: i64 },
+    MaxAllDrivers,
     SetVisited { ids: Vec<String>, visited: bool },
     SetVisitedAll { game: String, visited: bool },
 }
@@ -437,6 +466,7 @@ impl Save {
             Action::SetPlate { id, text } => self.set_plate(id, text),
             Action::UpgradeGarage { id, status } => self.upgrade_garage(id, *status),
             Action::SetDriverSkill { id, key, value } => self.set_driver_skill(id, key, *value),
+            Action::MaxAllDrivers => Ok(self.max_all_drivers()),
             Action::SetVisited { ids, visited } => self.set_visited(ids, *visited),
             Action::SetVisitedAll { game, visited } => self.set_visited_all(game, *visited),
         }
@@ -591,6 +621,7 @@ driver_ai : _nameless.d1 {
         assert_eq!(g.array("vehicles").len(), 5);
         assert_eq!(g.get("vehicles"), Some("5"));
         assert_eq!(s.0.unit_by_name("garage.berlin").unwrap().array("drivers").len(), 5);
+        assert_eq!(s.0.unit_by_name("garage.berlin").unwrap().array("trailers").len(), 0, "trailers are not padded");
         assert!(s.garages().iter().all(|g| g.size == "Large"));
     }
 
@@ -635,9 +666,62 @@ uset g_save_format \"2\"
     }
 
     #[test]
+    fn plate_markup_is_hidden_and_replaced() {
+        assert_eq!(plain_plate("DU<offset hshift=4><img src=/x.mat>BU 232|germany"), "DU BU 232");
+        let mut s = save();
+        s.0.unit_mut("vehicle").unwrap().set("license_plate", "\"DU<img src=/a.mat>BU 1|germany\"");
+        assert_eq!(s.vehicles()[0].plate, "DU BU 1");
+        s.set_plate("_nameless.t1", "HELLO").unwrap();
+        assert_eq!(s.vehicles()[0].plate, "HELLO");
+        assert_eq!(s.0.unit_by_name("_nameless.t1").unwrap().get("license_plate"), Some("\"HELLO|germany\""));
+        assert!(s.set_plate("_nameless.t1", "a<b").is_err());
+    }
+
+    #[test]
     fn drivers() {
         let mut s = save();
         s.set_driver_skill("_nameless.d1", "adr", 63).unwrap();
         assert_eq!(s.drivers()[0].skills[0].1, 63);
+        s.max_all_drivers();
+        assert!(s.drivers()[0].skills.iter().skip(1).all(|k| k.1 == 6));
+    }
+
+    /// Runs only when TSE_REAL_SAVE points at a real game.sii; prints what the editor sees.
+    #[test]
+    fn real_save_if_provided() {
+        let Ok(p) = std::env::var("TSE_REAL_SAVE") else { return };
+        let mut s = Save(sii::read(&std::fs::read(p).unwrap()).unwrap());
+        let o = s.overview().unwrap();
+        println!("overview: {o:?}");
+        for v in s.vehicles() {
+            println!("vehicle: {v:?}");
+        }
+        let g = s.garages();
+        println!("garages: {} (owned {})", g.len(), g.iter().filter(|x| x.status != 0).count());
+        println!("drivers: {}", s.drivers().len());
+        for st in [6, 2, 3] {
+            if let Some(g) = s.garages().into_iter().find(|g| g.status == st) {
+                let u = s.0.unit_by_name(&g.id).unwrap();
+                let keys: Vec<String> = u.props.iter().filter(|(k, _)| !k.contains('[')).map(|(k, v)| format!("{k}={v}")).collect();
+                println!("garage status {st} {}: {:?} vehicles-slots={}", g.city, keys, u.array("vehicles").len());
+            }
+        }
+        println!("ets2 cities visited: {}", s.cities("ETS2").iter().filter(|c| c.visited).count());
+        let mut shown = 0;
+        for u in &s.0.units {
+            for (k, v) in u.props.iter().filter(|(_, v)| v.contains(") (") && !v.starts_with("(0, 0, 0)")) {
+                if shown < 6 {
+                    println!("placement {} {} = {}", u.class, k, v);
+                }
+                shown += 1;
+            }
+        }
+        println!("nonzero placements: {shown}");
+        // edit + text round trip
+        s.set_money(123_456_789).unwrap();
+        s.repair_all();
+        let back = Save(sii::parse(&s.0.to_text()).unwrap());
+        assert_eq!(back.overview().unwrap().money, 123_456_789);
+        assert_eq!(back.0.units.len(), s.0.units.len());
     }
 }

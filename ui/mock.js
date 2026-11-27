@@ -12,10 +12,10 @@ if (!window.__TAURI__) {
       { id: "g1", city: "berlin", status: 3, size: "Large" }, { id: "g2", city: "paris", status: 2, size: "Small" },
       { id: "g3", city: "rome", status: 6, size: "Tiny" }, { id: "g4", city: "madrid", status: 0, size: "Not owned" },
     ],
-    drivers: [
-      { id: "d1", skills: [["adr", 0], ["long_dist", 1], ["heavy", 2], ["fragile", 0], ["urgent", 1], ["mechanical", 3]] },
-      { id: "d2", skills: [["adr", 3], ["long_dist", 0], ["heavy", 0], ["fragile", 4], ["urgent", 0], ["mechanical", 0]] },
-    ],
+    drivers: Array.from({ length: 60 }, (_, i) => ({
+      id: "d" + i, home: ["berlin", "paris", "roma", "madrid", "warszawa", "praha"][i % 6],
+      skills: [["adr", i % 3 ? 0 : 7], ["long_dist", i % 7], ["heavy", i % 5], ["fragile", 0], ["urgent", i % 4], ["mechanical", i % 6]],
+    })),
     backups: ["game.sii.backup-1795793000", "game.sii.backup-1795790000"],
   };
   const names = "Berlin,Paris,Roma,Madrid,Amsterdam,Vienna,Prague,Warsaw,Lisbon,Oslo,Stockholm,Helsinki,Dublin,Brussels,Bern,Athens,Sofia,Budapest,Zagreb,Riga".split(",");
@@ -48,6 +48,7 @@ if (!window.__TAURI__) {
         else if (a.do === "set_visited") db.cities.filter((c) => a.ids.includes(c.id)).forEach((c) => (c.visited = a.visited));
         else if (a.do === "set_visited_all") db.cities.forEach((c) => (c.visited = a.visited));
         else if (a.do === "upgrade_garage") { const g = db.garages.find((x) => x.id === a.id); g.status = a.status; g.size = size[a.status]; }
+        else if (a.do === "max_all_drivers") db.drivers.forEach((d) => d.skills.forEach((k) => (k[1] = k[0] === "adr" ? 63 : 6)));
         else if (a.do === "set_driver_skill") db.drivers.find((x) => x.id === a.id).skills.find((s) => s[0] === a.key)[1] = a.value;
       }
       db.backups.unshift("game.sii.backup-" + Date.now());

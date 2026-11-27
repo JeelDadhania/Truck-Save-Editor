@@ -48,7 +48,7 @@ fn save_profile(dir: &Path, s: &sii::Sii) -> Result<()> {
 }
 
 fn unquote(s: &str) -> String {
-    s.trim_matches('"').to_string()
+    sii::unquote(s)
 }
 
 pub fn profile_info(dir: &Path) -> Result<ProfileInfo> {
@@ -64,7 +64,7 @@ pub fn profile_info(dir: &Path) -> Result<ProfileInfo> {
 pub fn set_company(dir: &Path, company: &str) -> Result<()> {
     let company = check_name(company)?;
     let mut s = load_profile(dir)?;
-    s.unit_mut("user_profile").ok_or("profile.sii has no user_profile block")?.set("company_name", format!("\"{company}\""));
+    s.unit_mut("user_profile").ok_or("profile.sii has no user_profile block")?.set("company_name", sii::quote(&company));
     save_profile(dir, &s)
 }
 
@@ -99,7 +99,7 @@ pub fn rename_profile(dir: &Path, new_name: &str) -> Result<PathBuf> {
     let target = sibling(dir, &name)?;
     fs::rename(dir, &target).map_err(|e| format!("cannot rename folder (is the game closed?): {e}"))?;
     let r = load_profile(&target).and_then(|mut s| {
-        s.unit_mut("user_profile").ok_or("profile.sii has no user_profile block")?.set("profile_name", format!("\"{name}\""));
+        s.unit_mut("user_profile").ok_or("profile.sii has no user_profile block")?.set("profile_name", sii::quote(&name));
         save_profile(&target, &s)
     });
     if let Err(e) = r {
@@ -131,7 +131,7 @@ pub fn clone_profile(dir: &Path, new_name: &str, full: bool) -> Result<PathBuf> 
         }
         let mut s = load_profile(&target)?;
         let u = s.unit_mut("user_profile").ok_or("profile.sii has no user_profile block")?;
-        u.set("profile_name", format!("\"{name}\""));
+        u.set("profile_name", sii::quote(&name));
         u.set("creation_time", now());
         save_profile(&target, &s)
     })();

@@ -96,3 +96,5 @@ nav#tabs { overflow-x: auto; scrollbar-width: none; }
 .row.tight { margin: 6px 0 0; gap: 8px; }
 .row.tight button { padding: 7px 12px; font-size: 12px; }
 .phead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#panel { overflow-x: auto; }
+.row button { white-space: nowrap; }

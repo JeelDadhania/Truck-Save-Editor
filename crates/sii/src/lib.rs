@@ -1,7 +1,9 @@
 //! Read and write SCS `.sii` files (ETS2 / ATS saves and profiles).
 //!
-//! Supported inputs: encrypted (`ScsC`) and plain text (`SiiNunit`).
-//! Binary (`BSII`) is detected and reported as unsupported for now.
+//! Supported inputs: plain text (`SiiNunit`), binary (`BSII`), and either one encrypted (`ScsC`).
+//! Edited files are written back as plain text, which the game accepts.
+
+pub mod bsii;
 
 use aes::cipher::{block_padding::NoPadding, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use flate2::{read::ZlibDecoder, write::ZlibEncoder, Compression};
@@ -17,6 +19,61 @@ const SIG_BINARY: &[u8; 4] = b"BSII";
 const HEADER_LEN: usize = 56; // sig 4 + hmac 32 + iv 16 + size 4
 
 pub type Result<T> = std::result::Result<T, String>;
+
+fn escape(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        match b {
+            b'"' => o.push_str("\\\""),
+            b'\\' => o.push_str("\\\\"),
+            0x20..=0x7E => o.push(b as char),
+            _ => o.push_str(&format!("\\x{b:02x}")),
+        }
+    }
+    o
+}
+
+/// Always-quoted text form of a string (non-ASCII bytes become `\xNN`).
+pub fn quote(s: &str) -> String {
+    format!("\"{}\"", escape(s))
+}
+
+/// The game's output rule: plain letters, digits and underscore stay bare; anything else is quoted.
+pub fn text_string(s: &str) -> String {
+    if !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        s.to_string()
+    } else {
+        quote(s)
+    }
+}
+
+/// Inverse of [`quote`] / [`text_string`].
+pub fn unquote(s: &str) -> String {
+    let Some(inner) = s.strip_prefix('"').and_then(|x| x.strip_suffix('"')) else {
+        return s.to_string();
+    };
+    let b = inner.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'\\' || i + 1 >= b.len() {
+            out.push(b[i]);
+            i += 1;
+            continue;
+        }
+        match b[i + 1] {
+            b'x' if i + 4 <= b.len() && u8::from_str_radix(&inner[i + 2..i + 4], 16).is_ok() => {
+                out.push(u8::from_str_radix(&inner[i + 2..i + 4], 16).unwrap());
+                i += 4;
+            }
+            b'n' => { out.push(b'\n'); i += 2; }
+            b'r' => { out.push(b'\r'); i += 2; }
+            b't' => { out.push(b'\t'); i += 2; }
+            c => { out.push(c); i += 2; }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
 
 /// One `class : name { key: value ... }` block.
 #[derive(Debug, Clone, PartialEq)]
@@ -92,14 +149,25 @@ impl Sii {
 /// Read any supported `.sii` file content.
 pub fn read(bytes: &[u8]) -> Result<Sii> {
     match bytes.get(..4) {
-        Some(sig) if sig == SIG_ENCRYPTED => parse(&decrypt(bytes)?),
-        Some(sig) if sig == SIG_BINARY => Err("BSII: this save is in the binary format, which is not supported yet".into()),
-        _ => parse(std::str::from_utf8(bytes).map_err(|e| format!("not valid text: {e}"))?),
+        Some(sig) if sig == SIG_ENCRYPTED => from_plain(&decrypt_bytes(bytes)?),
+        _ => from_plain(bytes),
     }
 }
 
-/// Decrypt + inflate an `ScsC` file into text.
+fn from_plain(bytes: &[u8]) -> Result<Sii> {
+    if bytes.get(..4) == Some(SIG_BINARY) {
+        return bsii::decode(bytes);
+    }
+    parse(std::str::from_utf8(bytes).map_err(|e| format!("not valid text: {e}"))?)
+}
+
+/// Like [`decrypt_bytes`], for files whose payload is text.
 pub fn decrypt(bytes: &[u8]) -> Result<String> {
+    String::from_utf8(decrypt_bytes(bytes)?).map_err(|e| format!("decrypted data is not text: {e}"))
+}
+
+/// Decrypt + inflate an `ScsC` file into its payload (text or binary).
+pub fn decrypt_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() < HEADER_LEN || &bytes[..4] != SIG_ENCRYPTED {
         return Err("not an encrypted sii file".into());
     }
@@ -114,7 +182,7 @@ pub fn decrypt(bytes: &[u8]) -> Result<String> {
         .map_err(|e| format!("decrypt failed: {e}"))?;
     let mut out = Vec::with_capacity(size);
     ZlibDecoder::new(&data[..]).read_to_end(&mut out).map_err(|e| format!("inflate failed: {e}"))?;
-    String::from_utf8(out).map_err(|e| format!("decrypted data is not text: {e}"))
+    Ok(out)
 }
 
 /// Inverse of [`decrypt`] (used for tests; the game also accepts plain text).

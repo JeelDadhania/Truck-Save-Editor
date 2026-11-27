@@ -283,19 +283,39 @@ function garagesTab() {
   );
 }
 
+let drvPage = 0, drvFilter = "";
 function driversTab() {
   const d = cur.data.drivers;
   if (!d.length) return h("p", { class: "dim" }, "You have no hired drivers.");
-  return h("div", {}, d.map((x, i) =>
-    h("div", { class: "card veh" }, h("b", {}, "Driver " + (i + 1)),
-      h("div", { class: "cards" }, x.skills.map(([key, val]) => {
+  const PER = 20;
+  const body = h("tbody", {});
+  const pager = h("span", { class: "dim" });
+  const levels = (val, isAdr) => (isAdr ? [...val.toString(2)].filter((c) => c === "1").length : Math.min(6, val));
+  const draw = () => {
+    const f = drvFilter.toLowerCase();
+    const list = d.filter((x) => !f || x.home.includes(f));
+    const pages = Math.max(1, Math.ceil(list.length / PER));
+    drvPage = Math.min(drvPage, pages - 1);
+    pager.textContent = `${list.length} drivers · page ${drvPage + 1} of ${pages}`;
+    body.replaceChildren(...list.slice(drvPage * PER, drvPage * PER + PER).map((x) => h("tr", {},
+      h("td", { class: "name" }, x.home || "-"),
+      ...x.skills.map(([key, val]) => {
         const isAdr = key === "adr";
-        const level = isAdr ? [...val.toString(2)].filter((c) => c === "1").length : Math.min(6, val);
+        const queued = pending.get(`drv:${x.id}:${key}`);
+        const cur = queued ? (isAdr ? [...queued.value.toString(2)].filter((c) => c === "1").length : queued.value) : levels(val, isAdr);
         const sel = h("select", { onchange: () => queue(`drv:${x.id}:${key}`, { do: "set_driver_skill", id: x.id, key, value: isAdr ? (1 << +sel.value) - 1 : +sel.value }) },
-          [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === level }, "Level " + n)));
-        return field(SKILLS[key], sel);
-      })))
-  ));
+          [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === cur }, n)));
+        return h("td", {}, sel);
+      }))));
+  };
+  const search = h("input", { type: "search", class: "search", placeholder: "Search by home city", value: drvFilter, oninput: () => { drvFilter = search.value; drvPage = 0; draw(); } });
+  const step = (n) => () => { drvPage = Math.max(0, drvPage + n); draw(); };
+  draw();
+  return h("div", {},
+    h("div", { class: "row" }, search,
+      h("button", { onclick: () => { queue("drivers_max", { do: "max_all_drivers" }); toast("All drivers set to max skills"); } }, "Max all drivers"),
+      h("button", { class: "ghost", onclick: step(-1) }, "‹"), h("button", { class: "ghost", onclick: step(1) }, "›"), pager),
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Home"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])))), body));
 }
 
 async function backupsTab() {
