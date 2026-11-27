@@ -79,7 +79,7 @@ async function renderFolders() {
     try { await invoke("add_folder", { path: dir, game: game.value }); await scan(); } catch (e) { toast(String(e), true); }
   };
   $("folders").replaceChildren(
-    h("div", { class: "sidehead" }, h("h3", {}, "Custom folders"), h("button", { class: "ghost small", onclick: () => { $("folders").hidden = true; scan(); } }, ic("refresh", 13), "Rescan profiles")),
+    h("div", { class: "sidehead" }, h("h3", {}, "Custom folders"), h("button", { class: "ghost small", onclick: () => scan() }, ic("refresh", 13), "Rescan")),
     ...list.map((f) => h("div", { class: "folder", title: f.path }, gameIcon(f.game), h("code", {}, f.path),
       h("button", { class: "x", title: "Remove", onclick: async () => { await invoke("remove_folder", { path: f.path }); scan(); } }, "×"))),
     h("div", { class: "row tight" }, game, h("button", { class: "ghost small", onclick: add }, ic("plus", 13), "Add folder…"))
@@ -92,29 +92,22 @@ const profileLabel = (p) => h("span", { class: "plabel" }, h("b", { class: "pnam
   p.steam && h("span", { title: "Steam Cloud profile: turn off Steam Cloud for the game, or the cloud copy can overwrite your edits" }, steamIcon()),
   p.custom && h("span", { class: "tag" }, "custom"));
 
-// a dropdown button with a menu; items are {node, on, onpick}
-function menuPick(face, items, cls = "") {
-  const menu = h("div", { class: "pmenu", hidden: true }, items.map((it) => h("button", { class: "pitem" + (it.on ? " on" : ""), onclick: () => { menu.hidden = true; it.onpick(); } }, it.node)));
-  const pick = h("button", { class: "pick", onclick: (e) => { e.stopPropagation(); document.querySelectorAll(".pmenu").forEach((m) => m !== menu && (m.hidden = true)); menu.hidden = !menu.hidden; } }, face, h("span", { class: "chev" }, "▾"));
-  return h("div", { class: "pickwrap " + cls }, pick, menu);
-}
-document.addEventListener("click", () => document.querySelectorAll(".pmenu").forEach((m) => (m.hidden = true)));
-
 function renderProfiles() {
   const list = $("profiles");
   const profiles = profilesCache;
-  if (!profiles.length) return list.replaceChildren(h("span", { class: "dim" }, "No profiles found"));
+  if (!profiles.length) return list.replaceChildren(h("p", { class: "dim" }, "No profiles found"));
   const sel = profiles.find((p) => p.path === selPath) || profiles.find((p) => p.saves.length) || profiles[0];
   selPath = sel.path;
-  const curSave = cur && sel.saves.find((s) => s.dir === cur.dir);
-  const profilePick = menuPick(profileLabel(sel),
-    profiles.map((p) => ({ on: p === sel, onpick: () => { selPath = p.path; renderProfiles(); }, node: [profileLabel(p), h("small", {}, `${p.saves.length} ${tr("saves")}`)] })), "ppick");
-  const savePick = sel.saves.length
-    ? menuPick(h("span", { class: "plabel" }, ic("backup", 14), h("b", { class: "pname" }, curSave ? curSave.name : tr("Choose a save")), curSave && h("small", { class: "dim" }, ago(curSave.modified))),
-        sel.saves.map((s) => ({ on: curSave === s, onpick: () => openSave(sel, s), node: [h("span", {}, s.name), h("small", {}, ago(s.modified))] })), "spick")
-    : h("span", { class: "dim nosaves" }, tr("No saves"));
-  list.replaceChildren(profilePick, savePick,
-    h("button", { class: "ghost tb iconbtn", title: "Profile settings", onclick: () => openProfile(sel) }, ic("settings", 15)));
+  const menu = h("div", { class: "pmenu", hidden: true },
+    profiles.map((p) => h("button", { class: "pitem" + (p === sel ? " on" : ""), onclick: () => { selPath = p.path; renderProfiles(); } }, profileLabel(p), h("small", {}, `${p.saves.length} ${tr("saves")}`))));
+  const pick = h("button", { class: "pick", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, profileLabel(sel), h("span", { class: "chev" }, "▾"));
+  document.addEventListener("click", () => (menu.hidden = true), { once: true });
+  list.replaceChildren(...[
+    h("div", { class: "sidehead" }, h("h3", {}, "Profile"), h("button", { class: "ghost small", onclick: () => openProfile(sel) }, "Profile settings")),
+    h("div", { class: "pickwrap" }, pick, menu),
+    h("div", { class: "sidehead" }, h("h3", {}, "Saves"), h("small", {}, String(sel.saves.length))),
+    !sel.saves.length && h("div", { class: "nosaves" }, "No saves"),
+    sel.saves.map((s) => h("button", { class: "save" + (cur && cur.dir === s.dir ? " on" : ""), onclick: (e) => openSave(sel, s, e.currentTarget) }, h("span", {}, s.name), h("small", {}, ago(s.modified))))].flat().filter(Boolean));
 }
 
 async function scan() {
@@ -130,8 +123,9 @@ async function openSave(p, s, btn) {
     cur = { dir: s.dir, game: p.game, profile: p, data };
     marketCache = null;
     clearPending();
+    document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
+    btn.classList.add("on");
     show("editor");
-    renderProfiles();
     $("crumb").textContent = `${p.game} · ${p.name}`;
     $("title").textContent = s.name;
     render();
@@ -149,6 +143,7 @@ async function openProfile(p) {
   if (pending.size && !confirm(tr("Discard unsaved changes?"))) return;
   clearPending();
   cur = null;
+  document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
   try {
     const info = await invoke("profile_info", { path: p.path });
     const name = h("input", { value: info.name, maxLength: 20 });
