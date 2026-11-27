@@ -12,11 +12,11 @@ if (!window.__TAURI__) {
       { id: "tr2", kind: "trailer", name: "Krone Coolliner", detail: "Refrigerated, 3 axles", plate: "DU PU 937", cargo: null, cargo_mass: 0, cargo_damage: 0, current: false, garage: null, driver: null, fuel: null, odometer: 0, wheels: 0, ...wear(0, 0, 0, 0) },
     ],
     garages: [
-      { id: "garage.berlin", city: "Berlin", code: "D", hq: false, status: 3, size: "Large", capacity: 5, vehicles: 1, drivers: 1, trailers: 0 },
-      { id: "garage.duisburg", city: "Duisburg", code: "D", hq: true, status: 3, size: "Large", capacity: 5, vehicles: 1, drivers: 0, trailers: 2 },
-      { id: "garage.paris", city: "Paris", code: "F", hq: false, status: 2, size: "Small", capacity: 3, vehicles: 0, drivers: 0, trailers: 0 },
-      { id: "garage.roma", city: "Roma", code: "I", hq: false, status: 6, size: "Tiny", capacity: 1, vehicles: 0, drivers: 0, trailers: 0 },
-      { id: "garage.madrid", city: "Madrid", code: "E", hq: false, status: 0, size: "Not owned", capacity: 0, vehicles: 0, drivers: 0, trailers: 0 },
+      { id: "garage.berlin", country: "germany", city: "Berlin", code: "D", hq: false, status: 3, size: "Large", capacity: 5, vehicles: 1, drivers: 1, trailers: 0 },
+      { id: "garage.duisburg", country: "germany", city: "Duisburg", code: "D", hq: true, status: 3, size: "Large", capacity: 5, vehicles: 1, drivers: 0, trailers: 2 },
+      { id: "garage.paris", country: "france", city: "Paris", code: "F", hq: false, status: 2, size: "Small", capacity: 3, vehicles: 0, drivers: 0, trailers: 0 },
+      { id: "garage.roma", country: "italy", city: "Roma", code: "I", hq: false, status: 6, size: "Tiny", capacity: 1, vehicles: 0, drivers: 0, trailers: 0 },
+      { id: "garage.madrid", country: "spain", city: "Madrid", code: "E", hq: false, status: 0, size: "Not owned", capacity: 0, vehicles: 0, drivers: 0, trailers: 0 },
     ],
     drivers: Array.from({ length: 60 }, (_, i) => ({
       id: "driver." + i, name: ["Adam F.", "Agnes D.", "Bronislaw E.", "Ian P.", "Cameron S.", "Richard O."][i % 6] + (i > 5 ? " " + i : ""),

@@ -238,6 +238,7 @@ pub struct GarageInfo {
     pub id: String,
     pub city: String,
     pub code: String,
+    pub country: String,
     pub hq: bool,
     pub status: i64,
     pub size: &'static str,
@@ -266,6 +267,7 @@ impl Save {
                     id: id.to_string(),
                     city: city_name(city),
                     code: city_lookup(city).map_or(String::new(), |c| c[4].into()),
+                    country: city_lookup(city).map_or(String::new(), |c| c[2].replace('_', " ")),
                     hq: city == hq,
                     status,
                     size: garage_size(status),
@@ -330,6 +332,8 @@ pub struct DriverInfo {
     /// "hired", "offer" (shown by recruitment agencies) or "pool" (reserve)
     pub status: &'static str,
     pub truck: Option<String>,
+    /// city of the garage this driver works from (empty when not in a garage)
+    pub garage: String,
     pub skills: Vec<(String, i64)>,
 }
 
@@ -352,6 +356,15 @@ impl Save {
         let hired: Vec<&str> = self.player().map(|p| p.array("drivers")).unwrap_or_default();
         let offered: Vec<&str> = self.economy().map(|e| e.array("drivers_offer")).unwrap_or_default();
         let names = driver_names(self.game_tag());
+        let mut garage_of: HashMap<String, String> = HashMap::new();
+        for g in self.0.units.iter().filter(|u| u.class == "garage") {
+            let city = city_name(g.name.rsplit('.').next().unwrap_or(&g.name));
+            for d in g.array("drivers") {
+                if d != "null" {
+                    garage_of.insert(d.to_string(), city.clone());
+                }
+            }
+        }
         let mut out: Vec<DriverInfo> = self
             .0
             .units
@@ -374,6 +387,7 @@ impl Save {
                     hired: hired.contains(&u.name.as_str()),
                     status: if hired.contains(&u.name.as_str()) { "hired" } else if offered.contains(&u.name.as_str()) { "offer" } else { "pool" },
                     truck,
+                    garage: garage_of.get(&u.name).cloned().unwrap_or_default(),
                     skills: SKILLS.iter().map(|k| (k.to_string(), u.get_i64(k).unwrap_or(0))).collect(),
                 }
             })

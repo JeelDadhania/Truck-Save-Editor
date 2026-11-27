@@ -107,3 +107,11 @@ const ICONS = {
 const ic = (name, size = 16) => { const s = svgEl(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${ICONS[name] || ""}</svg>`, size, "line"); return s; };
 
 document.querySelectorAll("i[data-ic]").forEach((e) => e.replaceWith(ic(e.dataset.ic)));
+
+// Theme: system, dark or light
+const THEMES = [["system", "System"], ["dark", "Dark"], ["light", "Light"]];
+function setTheme(t) {
+  localStorage.setItem("tse-theme", t);
+  document.documentElement.dataset.theme = t === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : t;
+}
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if ((localStorage.getItem("tse-theme") || "system") === "system") setTheme("system"); });

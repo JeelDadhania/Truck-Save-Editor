@@ -352,7 +352,8 @@ function trucksTab() {
   const all = cur.data.vehicles;
   if (!all.length) return h("p", { class: "dim" }, "No trucks or trailers found in this save.");
   const sorts = { name: (a, b) => a.name.localeCompare(b.name), wear: (a, b) => wearOf(b) - wearOf(a), odometer: (a, b) => b.odometer - a.odometer };
-  const list = all.filter((v) => vehView === "all" || v.kind === vehView).sort(sorts[vehSort]);
+  const list = all.filter((v) => vehView === "all" || v.kind === vehView)
+    .sort((x, y) => (x.kind === y.kind ? 0 : x.kind === "truck" ? -1 : 1) || (y.current ? 1 : 0) - (x.current ? 1 : 0) || sorts[vehSort](x, y));
   const count = (k) => all.filter((v) => k === "all" || v.kind === k).length;
   const sortSel = h("select", { onchange: () => { vehSort = sortSel.value; render(); } },
     [["name", "Sort: name"], ["wear", "Sort: most worn"], ["odometer", "Sort: most driven"]].map(([k, l]) => h("option", { value: k, selected: k === vehSort }, l)));
@@ -364,7 +365,8 @@ function trucksTab() {
     repairAllBtn.disabled = !queued && all.every((v) => wearOf(v) < 0.005);
     repairAllBtn.title = repairAllBtn.disabled ? "Nothing is worn" : "";
   };
-  const grid = h("div", { class: "cards wide" }, list.map(vehicleCard));
+  const section = (kind, label) => { const items = list.filter((v) => v.kind === kind); return items.length ? [h("h3", {}, ic(kind === "truck" ? "truck" : "box", 15), label, h("small", { class: "count" }, String(items.length))), h("div", { class: "cards wide" }, items.map(vehicleCard))] : []; };
+  const grid = h("div", {}, ...section("truck", "Trucks"), ...section("trailer", "Trailers"));
   syncCards();
   return h("div", {},
     note("Your company's trucks and trailers. Click a wrench or Repair and the bar fills up to show the result. Nothing is final until you press Save changes, and Undo takes it back."),
@@ -413,8 +415,8 @@ function vehicleCard(x) {
   const plate = h("input", { value: x.plate, maxLength: 12, oninput: () => queue("plate:" + x.id, { do: "set_plate", id: x.id, text: plate.value }) });
   const fact = (k, v, dim) => h("div", { class: "fact" }, h("span", {}, k), h("b", { class: dim ? "dim" : "" }, v));
 
-  const repairBtn = h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); syncCards(); } }, "Repair all parts");
-  const fuelBtn = fuelBar && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); syncCards(); } }, "Fill tank");
+  const repairBtn = h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); syncCards(); } }, ic("wrench", 14), "Repair all parts");
+  const fuelBtn = fuelBar && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); syncCards(); } }, ic("fuel", 14), "Fill tank");
   const curBtn = h("button", { class: "ghost", onclick: () => { queue("current:" + x.kind, { do: "set_current", id: x.id }); syncCards(); } }, "Set as current");
   const undo = h("button", { class: "ghost undo", title: "Take back the unsaved changes on this card", onclick: () => { ownKeys().forEach((k) => pending.delete(k)); refreshApply(); syncCards(); } }, "Undo");
   const badgeBox = h("div", {});
@@ -440,7 +442,7 @@ function vehicleCard(x) {
 
   const card = h("div", { class: "card veh" },
     h("div", { class: "vhead" },
-      h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail)), badgeBox),
+      h("div", { class: "vtitle" }, brandTile(x.name.split(" ")[0]), h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail))), badgeBox),
     h("div", { class: "facts" },
       fact("Stored in", x.garage ? t("{a} garage", cityNm((x.garage_id || "").split(".").pop(), x.garage)) : "Not in a garage", !x.garage),
       fact("Driver", x.driver || "Nobody", !x.driver),
@@ -466,7 +468,7 @@ function vehicleCard(x) {
 }
 
 // ---- Cities ----
-let cityView = "visited", cityFilter = "";
+let cityView = "visited", cityFilter = "", cityCountry = "", cityLimit = 100;
 const cityEdits = new Map(); // city id -> wanted visited state (only differences from the save)
 
 function syncCityEdits() {
@@ -487,39 +489,44 @@ async function citiesTab() {
   const segBox = h("div", {});
   const shown = () => {
     const f = cityFilter.toLowerCase();
-    return list.filter((c) => (cityView === "all" || (cityView === "visited") === c.visited)
-      && (!f || c.name.toLowerCase().includes(f) || cityNm(c.id, c.name).toLowerCase().includes(f) || c.country.toLowerCase().includes(f) || c.code.toLowerCase() === f));
+    const hq = cur.data.overview.hq_city;
+    return list.filter((c) => (cityView === "all" || (cityView === "visited") === c.visited) && (!cityCountry || c.country === cityCountry)
+      && (!f || c.name.toLowerCase().includes(f) || cityNm(c.id, c.name).toLowerCase().includes(f) || c.country.toLowerCase().includes(f) || countryName(c.country).toLowerCase().includes(f) || c.code.toLowerCase() === f))
+      .sort((x, y) => (y.id === hq) - (x.id === hq) || x.name.localeCompare(y.name));
   };
   const draw = () => {
     const rows = shown();
     const nv = list.filter(eff).length;
     info.textContent = tr(`${nv} visited of ${list.length} cities`);
     segBox.replaceChildren(seg([["visited", `Visited (${list.filter((c) => c.visited).length})`], ["new", `Not visited (${list.filter((c) => !c.visited).length})`], ["all", `All (${list.length})`]], cityView, (k) => { cityView = k; draw(); }));
-    body.replaceChildren(...rows.slice(0, 250).map((c) => h("tr", {},
+    const hqId = cur.data.overview.hq_city;
+    body.replaceChildren(...rows.slice(0, cityLimit).map((c) => h("tr", { class: c.id === hqId ? "hqrow" : "" },
       h("td", {}, h("input", { type: "checkbox", class: "chk", checked: eff(c), onchange: (e) => { setVisit(c, e.target.checked); syncCityEdits(); draw(); } })),
-      h("td", { class: "name" }, cityNm(c.id, c.name)),
-      h("td", {}, c.code && badge(c.code)),
-      h("td", { class: "dim" }, nm("countries", c.country.replace(/ /g, "_"), c.country)),
+      h("td", { class: "name" }, cityNm(c.id, c.name), c.id === hqId && badge("HQ", "hq")),
+      h("td", {}, countryTag(c.country)),
       h("td", { class: "dim right" }, c.count > 1 ? "×" + c.count : ""))));
-    if (rows.length > 250) body.append(h("tr", {}, h("td"), h("td", { class: "dim", colSpan: 4 }, `…and ${rows.length - 250} more. Use the search to narrow it down.`)));
+    if (rows.length > cityLimit) body.append(h("tr", {}, h("td"), h("td", { colSpan: 3 }, h("button", { class: "ghost small", onclick: () => { cityLimit += 200; draw(); } }, `${tr("Show more")} (${rows.length - cityLimit} ${tr("left")})`), " ", h("button", { class: "ghost small", onclick: () => { cityLimit = 1e9; draw(); } }, "Show all"))));
     if (!rows.length) body.append(h("tr", {}, h("td"), h("td", { class: "dim", colSpan: 4 }, "No cities match.")));
     if (typeof visitBtn !== "undefined") { visitBtn.disabled = rows.every(eff); unvisitBtn.disabled = !rows.some(eff); }
   };
   const all = (v) => () => { shown().forEach((c) => setVisit(c, v)); syncCityEdits(); draw(); toast(v ? `Marked ${shown().length} cities as visited` : `Marked ${shown().length} cities as not visited`); };
   const visitBtn = h("button", { onclick: all(true) }, "Visit all shown"), unvisitBtn = h("button", { class: "ghost", onclick: all(false) }, "Unvisit all shown");
-  const search = h("input", { type: "search", class: "search", placeholder: "Search city, country or code (D, GB…)", value: cityFilter, oninput: () => { cityFilter = search.value; draw(); } });
+  const search = h("input", { type: "search", class: "search", placeholder: "Search city or country", value: cityFilter, oninput: () => { cityFilter = search.value; cityLimit = 100; draw(); } });
+  const countries = [...new Set(list.map((c) => c.country))].sort((x, y) => countryName(x).localeCompare(countryName(y)));
+  const countrySel = h("select", { onchange: () => { cityCountry = countrySel.value; cityLimit = 100; draw(); } },
+    h("option", { value: "" }, "All countries"), countries.map((c) => h("option", { value: c, selected: c === cityCountry }, countryName(c))));
   draw();
   visitBtn.disabled = shown().every(eff); unvisitBtn.disabled = !shown().some(eff);
   return h("div", {},
     note("A ticked city counts as visited, which unlocks it on your map. The tool lists every city of the game, not only the ones you have been to."),
-    h("div", { class: "row" }, segBox, search),
+    h("div", { class: "row" }, segBox, countrySel, search),
     h("div", { class: "row" }, visitBtn, unvisitBtn, info),
     h("table", {}, body));
 }
 
 // ---- Garages ----
 const GARAGE_SIZES = [[0, "Not owned"], [6, "Tiny"], [2, "Small"], [3, "Large"]];
-let grgView = "owned", grgFilter = "";
+let grgView = "owned", grgFilter = "", grgCountry = "";
 
 function garagesTab() {
   const g = cur.data.garages;
@@ -528,30 +535,33 @@ function garagesTab() {
   const segBox = h("div", {});
   const draw = () => {
     const f = grgFilter.toLowerCase();
-    const rows = g.filter((x) => (grgView === "all" || (grgView === "owned") === (x.status !== 0)) && (!f || x.city.toLowerCase().includes(f) || cityNm(x.id.split(".").pop(), x.city).toLowerCase().includes(f) || x.code.toLowerCase() === f));
+    const rows = g.filter((x) => (grgView === "all" || (grgView === "owned") === (x.status !== 0)) && (!grgCountry || x.country === grgCountry) && (!f || x.city.toLowerCase().includes(f) || cityNm(x.id.split(".").pop(), x.city).toLowerCase().includes(f) || countryName(x.country).toLowerCase().includes(f) || x.code.toLowerCase() === f))
+      .sort((p, q) => (q.hq - p.hq) || ((q.vehicles + q.drivers + q.trailers > 0) - (p.vehicles + p.drivers + p.trailers > 0)) || p.city.localeCompare(q.city));
     segBox.replaceChildren(seg([["owned", `Owned (${g.filter((x) => x.status).length})`], ["not", `Not owned (${g.filter((x) => !x.status).length})`], ["all", `All (${g.length})`]], grgView, (k) => { grgView = k; draw(); }));
     body.replaceChildren(...rows.map((x) => {
       const sel = h("select", { onchange: () => { const s = +sel.value; if (s === x.status) unqueue("garage:" + x.id); else queue("garage:" + x.id, { do: "set_garage_size", id: x.id, status: s }); draw(); } },
         GARAGE_SIZES.map(([s, n]) => h("option", { value: s, selected: s === status(x) }, n)));
       const changed = status(x) !== x.status;
-      return h("tr", { class: changed ? "changed" : "" },
+      return h("tr", { class: (changed ? "changed " : "") + (x.hq ? "hqrow" : "") },
         h("td", { class: "name" }, cityNm(x.id.split(".").pop(), x.city), x.hq && badge("HQ", "hq")),
-        h("td", {}, x.code && badge(x.code)),
-        h("td", { class: "dim" }, x.status ? `Trucks ${x.vehicles}/${x.capacity} · Drivers ${x.drivers}/${x.capacity} · Trailers ${x.trailers}` : "—"),
+        h("td", {}, countryTag(x.country)),
+        h("td", { class: "dim" }, x.status ? `${tr("Trucks")} ${x.vehicles}/${x.capacity} · ${tr("Drivers")} ${x.drivers}/${x.capacity} · ${tr("Trailers")} ${x.trailers}` : "—"),
         h("td", {}, sel));
     }));
     if (!rows.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 4 }, "No garages match.")));
   };
   const queueAll = (pick, to, msg) => () => { g.filter(pick).forEach((x) => queue("garage:" + x.id, { do: "set_garage_size", id: x.id, status: to })); toast(msg); render(); };
   const search = h("input", { type: "search", class: "search", placeholder: "Search city or code", value: grgFilter, oninput: () => { grgFilter = search.value; draw(); } });
+  const gCountries = [...new Set(g.map((x) => x.country).filter(Boolean))].sort((p, q) => countryName(p).localeCompare(countryName(q)));
+  const gSel = h("select", { onchange: () => { grgCountry = gSel.value; draw(); } }, h("option", { value: "" }, "All countries"), gCountries.map((c) => h("option", { value: c, selected: c === grgCountry }, countryName(c))));
   draw();
   return h("div", {},
     note("Pick a size to buy, upgrade, downgrade or sell a garage. Making one smaller or selling it only works while the slots that would disappear are empty. The HQ cannot be sold."),
-    h("div", { class: "row" }, segBox, search),
+    h("div", { class: "row" }, segBox, gSel, search),
     h("div", { class: "row" },
       h("button", { disabled: !g.some((x) => !status(x)), title: g.some((x) => !status(x)) ? "" : "You own every garage", onclick: queueAll((x) => !status(x), 3, "Buying every garage as Large") }, "Buy all missing (Large) ", newTag()),
       h("button", { class: "ghost", disabled: !g.some((x) => status(x) && status(x) !== 3), title: g.some((x) => status(x) && status(x) !== 3) ? "" : "Every owned garage is already large", onclick: queueAll((x) => status(x) && status(x) !== 3, 3, "Upgrading every garage to Large") }, "Upgrade all to Large ", newTag())),
-    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "City"), h("th", {}, ""), h("th", {}, "Contents"), h("th", {}, "Size"))), body));
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "City"), h("th", {}, "Country"), h("th", {}, "Contents"), h("th", {}, "Size"))), body));
 }
 
 // ---- Drivers ----
@@ -601,8 +611,9 @@ function driversTab() {
           [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === shownLevel }, n)));
         return h("td", {}, sel);
       }),
+      h("td", { class: "dim" }, x.garage ? [ic("garage", 14), " ", x.garage] : "—"),
       h("td", {}, action(x)))));
-    if (!list.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 10 }, drvView === "hired" ? "You have not hired any drivers yet. Pick one from the agencies or the reserve." : "No drivers match.")));
+    if (!list.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 11 }, drvView === "hired" ? "You have not hired any drivers yet. Pick one from the agencies or the reserve." : "No drivers match.")));
   };
   const search = h("input", { type: "search", class: "search", placeholder: "Search name or home city", value: drvFilter, oninput: () => { drvFilter = search.value; drvPage = 0; draw(); } });
   const step = (n) => () => { drvPage = Math.max(0, drvPage + n); draw(); };
@@ -614,7 +625,7 @@ function driversTab() {
     h("div", { class: "row" },
       h("button", { disabled: pending.has("drivers_max") || d.every((x) => x.skills.every(([k, v]) => v >= (k === "adr" ? 63 : 6))), title: "Sets every driver's skills to the maximum", onclick: () => { queue("drivers_max", { do: "max_all_drivers" }); toast("All drivers set to max skills"); render(); } }, "Max all drivers ", newTag()),
       h("button", { class: "ghost", onclick: step(-1) }, "‹"), h("button", { class: "ghost", onclick: step(1) }, "›"), pager),
-    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Home"), h("th", {}, "Truck"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])), h("th", {}, ""))), body));
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Home"), h("th", {}, "Truck"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])), h("th", {}, "Garage"), h("th", {}, ""))), body));
 }
 
 async function backupsTab() {
@@ -654,7 +665,7 @@ setLang(initialLang(), false).then(() => scan());
 // ---------- updates (real app only) ----------
 if (!window.__TAURI__.mock) {
   window.__TAURI__.app?.getVersion().then((v) => ($("ver").textContent = "v" + v));
-  invoke("check_update").then((v) => {
+  (JSON.parse(localStorage.getItem("tse-settings") || "{}").autoCheck === false ? Promise.resolve(null) : invoke("check_update")).then((v) => {
     if (!v) return;
     const b = $("update");
     b.hidden = false;

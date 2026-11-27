@@ -23,6 +23,12 @@ function fmtMoney(n) {
   return `${pre}${fmt(Math.round(n * rate))}${post}`;
 }
 
+function themeSeg() {
+  const cur = localStorage.getItem("tse-theme") || "system";
+  const box = h("div", { class: "seg" }, THEMES.map(([k, l]) => h("button", { class: "segb" + (cur === k ? " on" : ""), onclick: () => { setTheme(k); box.replaceWith(themeSeg()); } }, l)));
+  return box;
+}
+
 function openSettings() {
   const close = () => { document.getElementById("modal")?.remove(); if (cur) render(); };
   const row = (label, control, hint) => h("div", { class: "setrow" }, h("div", {}, h("b", {}, label), hint && h("small", { class: "block dim" }, hint)), control);
@@ -32,13 +38,24 @@ function openSettings() {
       CURRENCIES[game].map(([code, , pre, post]) => h("option", { value: code, selected: code === settings.currency[game] }, `${code}  (${(pre + "1" + post).trim()})`)));
     return s;
   };
+  const langSel = h("select", { onchange: async () => { document.getElementById("modal")?.remove(); await setLang(langSel.value); openSettings(); } },
+    LANGS.map(([code, tag]) => h("option", { value: code, selected: code === I18N.lang }, langLabel(tag))));
+  const auto = h("input", { type: "checkbox", class: "chk", checked: settings.autoCheck !== false, onchange: () => { settings.autoCheck = auto.checked; saveSettings(); } });
+  const link = (label, key) => h("button", { class: "ghost small", onclick: () => invoke("open_link", { url: LINKS[key] }).catch((e) => toast(String(e), true)) }, label, " ↗");
+  const version = $("ver").textContent;
   const modal = h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
-    dlg("Settings", "Display only", [
-      h("p", { class: "dim" }, "These only change how numbers are shown. Your saves always keep the game's own units."),
-      dsec("Language", row("Language", h("button", { class: "ghost", onclick: () => { document.getElementById("modal")?.remove(); openLanguage(); } }, langLabel((LANGS.find((l) => l[0] === I18N.lang) || [0, I18N.lang])[1])))),
-      dsec("Units", row("Distance", openSettings.dist())),
-      dsec("Money", row("Money shown as (Euro Truck Simulator 2)", curSel("ETS2"), "Converts the game's euros for display"), row("Money shown as (American Truck Simulator)", curSel("ATS")))],
-      close, { foot: h("button", { onclick: close }, "Done") }));
+    dlg("Settings", `Truck Save Editor ${version}`, [
+      h("div", { class: "dgrid" },
+        h("div", { class: "dcol" },
+          dsec("Appearance", row("Theme", themeSeg()), row("Language", langSel)),
+          dsec("Units", row("Distance", openSettings.dist()))),
+        h("div", { class: "dcol" },
+          dsec("Money", row("Money shown as (Euro Truck Simulator 2)", curSel("ETS2")), row("Money shown as (American Truck Simulator)", curSel("ATS")), h("small", { class: "dim" }, "These only change how numbers are shown. Your saves always keep the game's own units.")),
+          dsec("Updates",
+            h("label", { class: "inline" }, auto, " ", tr("Check for updates when the program starts")),
+            row("Version", h("button", { class: "ghost small", onclick: () => { document.getElementById("modal")?.remove(); openHelp("updates"); } }, "Check for updates"), version)),
+          dsec("Community", h("div", { class: "row tight" }, link("GitHub", "project"), link("Report a problem", "issues")))))],
+      close, { wide: true, foot: h("button", { onclick: close }, "Done") }));
   document.body.append(modal);
 }
 
