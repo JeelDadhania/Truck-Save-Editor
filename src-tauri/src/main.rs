@@ -118,6 +118,11 @@ fn apply_edits(dir: String, actions: Vec<Action>) -> Result<Everything, String> 
 }
 
 #[tauri::command]
+fn get_cities(dir: String, game: String) -> Result<Vec<saveedit::CityInfo>, String> {
+    Ok(load(&dir)?.cities(&game))
+}
+
+#[tauri::command]
 fn list_backups(dir: String) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(&dir)
         .into_iter()
@@ -145,7 +150,7 @@ fn restore_backup(dir: String, name: String) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![scan_profiles, load_save, apply_edits, list_backups, restore_backup])
+        .invoke_handler(tauri::generate_handler![scan_profiles, load_save, apply_edits, get_cities, list_backups, restore_backup])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

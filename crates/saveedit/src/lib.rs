@@ -48,6 +48,104 @@ fn is_wear_key(k: &str) -> bool {
     k == "wear" || k.ends_with("_wear") || k.starts_with("wheels_wear[") || k == "cargo_damage"
 }
 
+// ---------- cities ----------
+
+#[derive(Debug, Serialize, Clone)]
+pub struct CityInfo {
+    pub id: String,
+    pub name: String,
+    pub country: String,
+    pub game: String,
+    pub visited: bool,
+    pub count: i64,
+}
+
+/// (id, display name, country, game) from the bundled list; game is ETS2, ATS or MOD.
+fn city_db() -> &'static Vec<[&'static str; 4]> {
+    static DB: std::sync::OnceLock<Vec<[&'static str; 4]>> = std::sync::OnceLock::new();
+    DB.get_or_init(|| {
+        include_str!("../data/cities.csv")
+            .lines()
+            .filter_map(|l| {
+                let mut p = l.split(';');
+                Some([p.next()?, p.next()?, p.next()?, p.next()?])
+            })
+            .collect()
+    })
+}
+
+impl Save {
+    /// Every known city of `game` ("ETS2" / "ATS"), plus any unknown city the save already lists.
+    pub fn cities(&self, game: &str) -> Vec<CityInfo> {
+        let eco = match self.economy() {
+            Ok(e) => e,
+            Err(_) => return vec![],
+        };
+        let ids = eco.array("visited_cities");
+        let counts = eco.array("visited_cities_count");
+        let mut seen: Vec<&str> = vec![];
+        let mut out: Vec<CityInfo> = city_db()
+            .iter()
+            .filter(|c| c[3] == game)
+            .map(|c| {
+                seen.push(c[0]);
+                let at = ids.iter().position(|i| *i == c[0]);
+                CityInfo {
+                    id: c[0].into(),
+                    name: c[1].into(),
+                    country: c[2].into(),
+                    game: c[3].into(),
+                    visited: at.is_some(),
+                    count: at.and_then(|i| counts.get(i)).and_then(|v| v.parse().ok()).unwrap_or(0),
+                }
+            })
+            .collect();
+        for (i, id) in ids.iter().enumerate() {
+            if !seen.contains(id) && !city_db().iter().any(|c| c[0] == *id) {
+                out.push(CityInfo {
+                    id: id.to_string(),
+                    name: id.replace('_', " "),
+                    country: String::new(),
+                    game: "MOD".into(),
+                    visited: true,
+                    count: counts.get(i).and_then(|v| v.parse().ok()).unwrap_or(0),
+                });
+            }
+        }
+        out
+    }
+
+    /// Mark cities visited or not. Keeps the id and count arrays in step.
+    pub fn set_visited(&mut self, ids: &[String], visited: bool) -> Result<()> {
+        let eco = self.economy_mut()?;
+        let mut cities = array_owned(eco, "visited_cities");
+        let mut counts = array_owned(eco, "visited_cities_count");
+        counts.resize(cities.len(), "1".into());
+        for id in ids {
+            let at = cities.iter().position(|c| c == id);
+            match (at, visited) {
+                (None, true) => {
+                    cities.push(id.clone());
+                    counts.push("1".into());
+                }
+                (Some(i), false) => {
+                    cities.remove(i);
+                    counts.remove(i);
+                }
+                _ => {}
+            }
+        }
+        set_array(eco, "visited_cities", &cities);
+        set_array(eco, "visited_cities_count", &counts);
+        Ok(())
+    }
+
+    pub fn set_visited_all(&mut self, game: &str, visited: bool) -> Result<()> {
+        let ids: Vec<String> = city_db().iter().filter(|c| c[3] == game).map(|c| c[0].to_string()).collect();
+        self.set_visited(&ids, visited)
+    }
+}
+
 // ---------- model ----------
 
 #[derive(Debug, Serialize, Clone)]
@@ -296,6 +394,8 @@ pub enum Action {
     SetPlate { id: String, text: String },
     UpgradeGarage { id: String, status: i64 },
     SetDriverSkill { id: String, key: String, value: i64 },
+    SetVisited { ids: Vec<String>, visited: bool },
+    SetVisitedAll { game: String, visited: bool },
 }
 
 impl Save {
@@ -311,6 +411,8 @@ impl Save {
             Action::SetPlate { id, text } => self.set_plate(id, text),
             Action::UpgradeGarage { id, status } => self.upgrade_garage(id, *status),
             Action::SetDriverSkill { id, key, value } => self.set_driver_skill(id, key, *value),
+            Action::SetVisited { ids, visited } => self.set_visited(ids, *visited),
+            Action::SetVisitedAll { game, visited } => self.set_visited_all(game, *visited),
         }
     }
 }
@@ -350,6 +452,12 @@ economy : _nameless.eco {
  garages: 2
  garages[0]: garage.berlin
  garages[1]: garage.paris
+ visited_cities: 2
+ visited_cities[0]: berlin
+ visited_cities[1]: paris
+ visited_cities_count: 2
+ visited_cities_count[0]: 3
+ visited_cities_count[1]: 1
 }
 bank : _nameless.bank {
  money_account: 5000
@@ -467,6 +575,26 @@ driver_ai : _nameless.d1 {
         s.apply(&a).unwrap();
         assert_eq!(s.overview().unwrap().money, 7);
         assert!(serde_json::from_str::<Action>(r#"{"do":"repair_all"}"#).is_ok());
+    }
+
+    #[test]
+    fn cities() {
+        let mut s = save();
+        let all = s.cities("ETS2");
+        assert!(all.len() > 600);
+        assert_eq!(all.iter().filter(|c| c.visited).count(), 2);
+        assert_eq!(all.iter().find(|c| c.id == "berlin").unwrap().count, 3);
+        s.set_visited(&["roma".into()], true).unwrap();
+        s.set_visited(&["paris".into()], false).unwrap();
+        let e = s.0.unit("economy").unwrap();
+        assert_eq!(e.array("visited_cities"), vec!["berlin", "roma"]);
+        assert_eq!(e.array("visited_cities_count"), vec!["3", "1"]);
+        s.set_visited_all("ETS2", true).unwrap();
+        assert!(s.cities("ETS2").iter().all(|c| c.visited));
+        assert!(s.cities("ATS").iter().all(|c| !c.visited));
+        let n = s.0.unit("economy").unwrap().array("visited_cities").len();
+        assert_eq!(s.0.unit("economy").unwrap().get_i64("visited_cities"), Some(n as i64));
+        assert_eq!(s.0.unit("economy").unwrap().array("visited_cities_count").len(), n);
     }
 
     #[test]

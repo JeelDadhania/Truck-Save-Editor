@@ -8,7 +8,7 @@ const SKILLS = {
 const SIZES = [["6", "Tiny", 1], ["2", "Small", 3], ["3", "Large", 5]]; // [status, name, capacity]
 const CAP = { 0: 0, 6: 1, 2: 3, 3: 5 };
 
-let cur = null; // { dir, data }
+let cur = null; // { dir, game, data }
 let tab = "profile";
 const pending = new Map(); // key -> action
 
@@ -68,7 +68,7 @@ async function openSave(p, s, btn) {
   if (pending.size && !confirm("Discard unsaved changes?")) return;
   try {
     const data = await invoke("load_save", { dir: s.dir });
-    cur = { dir: s.dir, data };
+    cur = { dir: s.dir, game: p.game, data };
     clearPending();
     document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
     btn.classList.add("on");
@@ -83,14 +83,14 @@ async function openSave(p, s, btn) {
 }
 
 // ---------- tabs ----------
-const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", drivers: "Drivers", backups: "Backups" };
+const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", cities: "Cities", drivers: "Drivers", backups: "Backups" };
 
 async function render() {
   $("tabs").replaceChildren(
     ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, label))
   );
   const panel = $("panel");
-  panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, drivers: driversTab, backups: backupsTab }[tab]());
+  panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, cities: citiesTab, drivers: driversTab, backups: backupsTab }[tab]());
 }
 
 function field(label, input, hint) {
@@ -165,7 +165,39 @@ function vehicleCard(x) {
   );
 }
 
-// ---- Garages / Drivers / Backups (next up) ----
+// ---- Cities ----
+let cityFilter = "";
+async function citiesTab() {
+  const list = await invoke("get_cities", { dir: cur.dir, game: cur.game });
+  const state = (c) => {
+    if (pending.has("cities_all")) return pending.get("cities_all").visited;
+    const q = pending.get("city:" + c.id);
+    return q ? q.visited : c.visited;
+  };
+  const count = h("b", {}, "");
+  const body = h("tbody", {});
+  const draw = () => {
+    const f = cityFilter.toLowerCase();
+    const shown = list.filter((c) => !f || c.name.toLowerCase().includes(f) || c.country.includes(f));
+    count.textContent = `${list.filter(state).length} of ${list.length} visited`;
+    body.replaceChildren(...shown.slice(0, 300).map((c) => h("tr", {},
+      h("td", {}, h("input", { type: "checkbox", checked: state(c), class: "chk", onchange: (e) => queue("city:" + c.id, { do: "set_visited", ids: [c.id], visited: e.target.checked }) || (count.textContent = `${list.filter(state).length} of ${list.length} visited`) })),
+      h("td", { class: "name" }, c.name), h("td", { class: "dim" }, c.country.replace(/_/g, " ")))));
+    if (shown.length > 300) body.append(h("tr", {}, h("td"), h("td", { class: "dim" }, `…and ${shown.length - 300} more, refine the search`)));
+  };
+  const all = (v) => () => {
+    for (const k of [...pending.keys()]) if (k.startsWith("city:")) pending.delete(k);
+    queue("cities_all", { do: "set_visited_all", game: cur.game, visited: v });
+    draw();
+  };
+  const search = h("input", { type: "search", placeholder: "Search city or country", class: "search", value: cityFilter, oninput: () => { cityFilter = search.value; draw(); } });
+  draw();
+  return h("div", {},
+    h("div", { class: "row" }, search, h("button", { onclick: all(true) }, "Visit all"), h("button", { class: "ghost", onclick: all(false) }, "Clear all"), count),
+    h("table", {}, body));
+}
+
+// ---- Garages / Drivers / Backups ----
 function garagesTab() {
   const g = cur.data.garages;
   const rows = g.map((x) => {

@@ -18,10 +18,13 @@ if (!window.__TAURI__) {
     ],
     backups: ["game.sii.backup-1795793000", "game.sii.backup-1795790000"],
   };
+  const names = "Berlin,Paris,Roma,Madrid,Amsterdam,Vienna,Prague,Warsaw,Lisbon,Oslo,Stockholm,Helsinki,Dublin,Brussels,Bern,Athens,Sofia,Budapest,Zagreb,Riga".split(",");
+  db.cities = names.map((n, i) => ({ id: n.toLowerCase(), name: n, country: ["germany", "france", "italy", "spain"][i % 4], game: "ETS2", visited: i % 3 === 0, count: i % 3 === 0 ? 2 : 0 }));
   const size = { 0: "Not owned", 6: "Tiny", 2: "Small", 3: "Large" };
   const handlers = {
     scan_profiles: () => [{ game: "ETS2", name: "Sample Driver", path: "x", saves: [{ dir: "s1", name: "quicksave", modified: 1 }, { dir: "s2", name: "autosave", modified: 0 }] }],
     load_save: () => structuredClone({ overview: db.overview, vehicles: db.vehicles, garages: db.garages, drivers: db.drivers }),
+    get_cities: () => structuredClone(db.cities),
     list_backups: () => db.backups,
     restore_backup: () => null,
     apply_edits: ({ actions }) => {
@@ -35,6 +38,8 @@ if (!window.__TAURI__) {
         else if (a.do === "repair" && v) Object.assign(v, { engine: 0, transmission: 0, cabin: 0, chassis: 0 });
         else if (a.do === "refuel" && v) v.fuel = 1;
         else if (a.do === "set_plate" && v) v.plate = a.text;
+        else if (a.do === "set_visited") db.cities.filter((c) => a.ids.includes(c.id)).forEach((c) => (c.visited = a.visited));
+        else if (a.do === "set_visited_all") db.cities.forEach((c) => (c.visited = a.visited));
         else if (a.do === "upgrade_garage") { const g = db.garages.find((x) => x.id === a.id); g.status = a.status; g.size = size[a.status]; }
         else if (a.do === "set_driver_skill") db.drivers.find((x) => x.id === a.id).skills.find((s) => s[0] === a.key)[1] = a.value;
       }

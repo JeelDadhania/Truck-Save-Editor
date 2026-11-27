@@ -57,3 +57,7 @@ th { text-align: left; color: var(--dim); font-size: 12px; text-transform: upper
 td, th { padding: 10px 12px; border-bottom: 1px solid var(--line); }
 td:first-child { text-transform: capitalize; }
 .card input[maxlength] { font-size: 16px; }
+.chk { width: 18px; height: 18px; accent-color: var(--accent); }
+.search { max-width: 280px; font-size: 14px; font-weight: 400; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+td.name { font-weight: 600; }
+td:first-child { width: 40px; }
