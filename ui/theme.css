@@ -336,3 +336,10 @@ button.ghost.langblank { font-size: 13px; font-weight: 400; }
 .wbtn:hover { background: var(--hover) !important; color: var(--text) !important; }
 .wbtn.wclose:hover { background: #e5484d !important; color: #fff !important; }
 #topbar { padding-right: 14px; user-select: none; }
+
+/* window buttons: boxed cells with dividers, full height, thin icons */
+.wctl { margin-left: 10px; border-left: 1px solid var(--line2); }
+.wbtn { width: 58px; border-left: 0; border-right: 1px solid var(--line2) !important; border-radius: 0; color: var(--ink2); }
+.wbtn:last-child { border-right: 0 !important; }
+.wbtn svg { stroke-width: 1.1; }
+.wbtn .ico { width: 16px !important; height: 16px !important; }
