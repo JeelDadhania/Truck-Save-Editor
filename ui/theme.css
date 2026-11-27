@@ -308,3 +308,11 @@ button.tab:hover, button.segb:hover { color: var(--text); }
 .costrip { display: flex; align-items: center; gap: 10px; padding: 8px 0 0; }
 @media (max-width: 760px) { .banner { grid-template-columns: 1fr; } }
 button.ghost:hover:disabled { background: transparent; color: var(--faint); border-color: var(--line); }
+
+/* selected stays obvious on hover; hovered-but-not-selected gets a light wash */
+button.segb:hover:not(.on), button.tab:hover:not(.on) { background: var(--hover); color: var(--text); }
+button.segb.on, button.segb.on:hover { background: var(--brand); color: #fff; }
+button.tab.on, button.tab.on:hover { background: var(--card); color: var(--text); }
+:root[data-theme="light"] button.tab.on, :root[data-theme="light"] button.tab.on:hover { background: #fff; color: #14151b; }
+button.langitem:hover, button.pitem:hover { background: var(--hover); color: var(--text); }
+button.pitem.on, button.pitem.on:hover, button.langitem.on:hover { background: var(--hover); color: var(--text); }
