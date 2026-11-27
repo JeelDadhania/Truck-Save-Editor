@@ -1,0 +1,11 @@
+[package]
+name = "sii"
+version = "0.1.0"
+edition = "2021"
+description = "Reader/writer for Euro Truck Simulator 2 / American Truck Simulator save files (.sii)"
+license = "Apache-2.0"
+
+[dependencies]
+aes = "0.8"
+cbc = "0.1"
+flate2 = "1"

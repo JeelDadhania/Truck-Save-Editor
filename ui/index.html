@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Truck Save Editor</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <h1>Truck Save Editor</h1>
+    <div id="profiles"></div>
+    <button id="rescan" class="ghost">Rescan profiles</button>
+  </aside>
+  <main>
+    <div id="empty">
+      <h2>Pick a save</h2>
+      <p>Choose a profile on the left, then one of its saves. A backup of the save is made before every change.</p>
+    </div>
+    <section id="editor" hidden>
+      <header>
+        <div><span id="crumb"></span><h2 id="title"></h2></div>
+        <button id="apply">Save changes</button>
+      </header>
+      <div class="cards">
+        <label class="card"><span>Money</span><input id="money" type="number" min="0" step="1000"></label>
+        <label class="card"><span>Experience points</span><input id="xp" type="number" min="0"></label>
+      </div>
+      <h3>Skills</h3>
+      <div class="cards" id="skills"></div>
+    </section>
+    <div id="toast"></div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

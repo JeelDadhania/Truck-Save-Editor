@@ -1,0 +1,33 @@
+:root {
+  --bg: #0f1115; --panel: #161920; --card: #1c2029; --line: #272c38;
+  --text: #e8eaf0; --dim: #8b93a7; --accent: #ff9f1c;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+aside { width: 280px; background: var(--panel); border-right: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+h1 { font-size: 15px; letter-spacing: .04em; text-transform: uppercase; margin: 0 6px 6px; }
+h2 { margin: 0; font-size: 24px; }
+h3 { margin: 28px 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+.profile > div:first-child { padding: 8px 10px; font-weight: 600; }
+.tag { font-size: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; margin-left: 6px; color: var(--dim); }
+.save { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--dim); padding: 6px 10px 6px 22px; border-radius: 8px; cursor: pointer; font: inherit; }
+.save:hover { background: var(--card); color: var(--text); }
+.save.on { background: var(--card); color: var(--accent); }
+main { flex: 1; padding: 32px 40px; overflow-y: auto; position: relative; }
+#empty { margin-top: 18vh; text-align: center; color: var(--dim); }
+#empty h2 { color: var(--text); margin-bottom: 8px; }
+header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 24px; }
+#crumb { color: var(--dim); font-size: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.card span { color: var(--dim); font-size: 12px; }
+input { background: transparent; border: 0; border-bottom: 1px solid var(--line); color: var(--text); font: 600 20px inherit; padding: 4px 0; outline: none; width: 100%; }
+input:focus { border-color: var(--accent); }
+button { background: var(--accent); color: #1a1100; border: 0; border-radius: 9px; padding: 9px 18px; font: 600 14px inherit; cursor: pointer; }
+button:hover { filter: brightness(1.08); }
+button.ghost { background: none; color: var(--dim); border: 1px solid var(--line); }
+#toast { position: fixed; right: 24px; bottom: 24px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; max-width: 420px; }
+#toast.show { opacity: 1; transform: none; }
+#toast.err { border-color: #e5484d; }
