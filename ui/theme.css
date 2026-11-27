@@ -316,3 +316,12 @@ button.tab.on, button.tab.on:hover { background: var(--card); color: var(--text)
 :root[data-theme="light"] button.tab.on, :root[data-theme="light"] button.tab.on:hover { background: #fff; color: #14151b; }
 button.langitem:hover, button.pitem:hover { background: var(--hover); color: var(--text); }
 button.pitem.on, button.pitem.on:hover, button.langitem.on:hover { background: var(--hover); color: var(--text); }
+
+.langblank { display: flex; align-items: center; gap: 12px; text-align: left; text-transform: none; letter-spacing: 0; font-family: var(--font); font-size: 13px; padding: 10px 14px; white-space: normal; }
+.langblank .ico { margin: 0; color: var(--hi); }
+.blanktxt { display: grid; gap: 2px; }
+.blanktxt b { font-weight: 500; font-size: 13px; }
+.blanktxt small { font-size: 12px; color: var(--dim); }
+button.ghost.langblank, button.ghost.langblank * { text-transform: none; letter-spacing: 0; font-family: var(--font); }
+button.ghost.langblank { font-size: 13px; font-weight: 400; }
+.pick, .pick *, .pitem, .pitem * { font-family: var(--font); text-transform: none; letter-spacing: 0; font-weight: 400; } .pick .pname, .pitem .pname { font-weight: 500; }

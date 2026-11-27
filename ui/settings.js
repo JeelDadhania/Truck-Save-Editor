@@ -58,7 +58,7 @@ async function openSettings() {
     dlg("Settings", `Truck Save Editor ${version}`, [
       h("div", { class: "dgrid" },
         h("div", { class: "dcol" },
-          dsec("Appearance", row("Theme", themeSeg()), row("Language", langSel), h("button", { class: "ghost small langblank", title: "Creates a file with every text of the program and empty translations. Fill them in, then choose your language here.", onclick: makeBlankTranslation }, `${tr("Make blank translation for system language")} (${langLabel(systemTag())})`)),
+          dsec("Appearance", row("Theme", themeSeg()), row("Language", langSel), h("button", { class: "ghost small langblank", title: "Creates a file with every text of the program and empty translations. Fill them in, then choose your language here.", onclick: makeBlankTranslation }, ic("globe", 16), h("span", { class: "blanktxt" }, h("b", {}, tr("Make blank translation for system language")), h("small", {}, langLabel(systemTag()))))),
           dsec("Units", row("Distance", openSettings.dist()))),
         h("div", { class: "dcol" },
           dsec("Money", row("Money shown as (Euro Truck Simulator 2)", curSel("ETS2")), row("Money shown as (American Truck Simulator)", curSel("ATS")), h("small", { class: "dim" }, "These only change how numbers are shown. Your saves always keep the game's own units.")),
