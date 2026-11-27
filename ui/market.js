@@ -119,7 +119,14 @@ async function freightTab() {
     if (!dco) return;
     add({ company: src.id, target: d.to, cargo: c.id, opt: o, urgency: Math.floor(Math.random() * 3), hours: fm.hours, km: d.km, ferry_time: d.ferry_time, ferry_price: d.ferry_price });
   };
-  const optLabel = (o) => `${o.definition.replace("trailer_def.", "").replace(/\./g, " · ")} — ${o.units} unit${o.units > 1 ? "s" : ""}${o.seen > 1 ? ` (seen ${o.seen}×)` : ""}`;
+  const optLabel = (o) => {
+    // "trailer_def.scs.flatbed.single_3.flatbed_w" -> "Flatbed (single 3)"
+    const parts = o.definition.replace("trailer_def.", "").split(".");
+    const [owner, body, chain] = parts;
+    const pretty = (s) => String(s || "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+    const who = owner && owner !== "scs" ? ` · ${pretty(owner)}` : "";
+    return `${pretty(body)}${chain ? ` (${chain.replace(/_/g, " ")})` : ""}${who} — ${o.units} ${tr(o.units > 1 ? "units" : "unit")}${o.seen > 1 ? ` · ${tr("seen")} ${o.seen}×` : ""}`;
+  };
 
   const list = fm.jobs.length ? h("table", {},
     h("thead", {}, h("tr", {}, ...["From", "To", "Cargo", "Distance", "Urgency", "Expires", ""].map((t) => h("th", {}, t)))),

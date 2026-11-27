@@ -325,3 +325,14 @@ button.pitem.on, button.pitem.on:hover, button.langitem.on:hover { background: v
 button.ghost.langblank, button.ghost.langblank * { text-transform: none; letter-spacing: 0; font-family: var(--font); }
 button.ghost.langblank { font-size: 13px; font-weight: 400; }
 .pick, .pick *, .pitem, .pitem * { font-family: var(--font); text-transform: none; letter-spacing: 0; font-weight: 400; } .pick .pname, .pitem .pname { font-weight: 500; }
+
+/* version sits right beside the name */
+#topbar #ver { margin: 0 0 0 4px; padding: 3px 8px; align-self: center; text-align: left; border: 1px solid var(--line2); border-left: 1px solid var(--line2); font: 10.5px var(--mono); letter-spacing: .08em; color: var(--hi); text-transform: uppercase; }
+#topbar #ver:empty { display: none; }
+.wctl { display: flex; margin-left: 8px; align-self: stretch; margin-right: -14px; border-left: 1px solid var(--line); }
+.wctl[hidden] { display: none; }
+.wbtn { border: 0; border-right: 0; min-height: 0; height: 100%; width: 46px; padding: 0; display: grid; place-items: center; background: transparent; color: var(--dim); }
+.wbtn .ico { margin: 0; }
+.wbtn:hover { background: var(--hover) !important; color: var(--text) !important; }
+.wbtn.wclose:hover { background: #e5484d !important; color: #fff !important; }
+#topbar { padding-right: 14px; user-select: none; }

@@ -508,7 +508,7 @@ async function citiesTab() {
       h("td", {}, h("input", { type: "checkbox", class: "chk", checked: eff(c), onchange: (e) => { setVisit(c, e.target.checked); syncCityEdits(); draw(); } })),
       h("td", { class: "name" }, cityNm(c.id, c.name), c.id === hqId && badge("HQ", "hq")),
       h("td", {}, countryTag(c.country)),
-      h("td", { class: "dim right" }, c.count > 1 ? "×" + c.count : ""))));
+      h("td", { class: "dim right", title: "How many times the game counts you as having visited this city" }, c.count > 0 ? `${c.count} ${tr(c.count === 1 ? "visit" : "visits")}` : ""))));
     if (rows.length > cityLimit) body.append(h("tr", {}, h("td"), h("td", { colSpan: 3 }, h("button", { class: "ghost small", onclick: () => { cityLimit += 200; draw(); } }, `${tr("Show more")} (${rows.length - cityLimit} ${tr("left")})`), " ", h("button", { class: "ghost small", onclick: () => { cityLimit = 1e9; draw(); } }, "Show all"))));
     if (!rows.length) body.append(h("tr", {}, h("td"), h("td", { class: "dim", colSpan: 4 }, "No cities match.")));
     if (typeof visitBtn !== "undefined") { visitBtn.disabled = rows.every(eff); unvisitBtn.disabled = !rows.some(eff); }

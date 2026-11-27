@@ -102,6 +102,9 @@ const ICONS = {
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  min: '<path d="M5 12h14"/>',
+  max: '<rect x="5" y="5" width="14" height="14"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
   flag: '<path d="M5 21V4M5 4h13l-2.5 4.5L18 13H5"/>',
 };
 const ic = (name, size = 16) => { const s = svgEl(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" stroke-linejoin="miter">${ICONS[name] || ""}</svg>`, size, "line"); return s; };
@@ -131,3 +134,14 @@ function flagSelect(items, value, onpick) {
   draw();
   return wrap;
 }
+
+// Window controls: the window has no system title bar, the top bar does its job
+(function () {
+  const w = window.__TAURI__ && !window.__TAURI__.mock && window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow;
+  if (!w) return;
+  const win = w();
+  document.querySelector(".wctl").hidden = false;
+  document.getElementById("wMin").onclick = () => win.minimize();
+  document.getElementById("wMax").onclick = () => win.toggleMaximize();
+  document.getElementById("wClose").onclick = () => win.close();
+})();

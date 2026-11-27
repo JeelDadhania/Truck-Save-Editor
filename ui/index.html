@@ -9,12 +9,13 @@
   <link rel="stylesheet" href="theme.css">
 </head>
 <body>
-  <header id="topbar">
-    <h1><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M2 6h12v9H2zM15 9h4l3 3v3h-7zM6.5 19a2 2 0 100-4 2 2 0 000 4zm11 0a2 2 0 100-4 2 2 0 000 4z"/></svg>Truck Save Editor</h1>
-    <span id="ver"></span>
-    <span class="grow"></span>
+  <header id="topbar" data-tauri-drag-region>
+    <h1 data-tauri-drag-region><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M2 6h12v9H2zM15 9h4l3 3v3h-7zM6.5 19a2 2 0 100-4 2 2 0 000 4zm11 0a2 2 0 100-4 2 2 0 000 4z"/></svg>Truck Save Editor</h1>
+    <span id="ver" data-tauri-drag-region></span>
+    <span class="grow" data-tauri-drag-region></span>
     <button id="update" hidden></button>
     <button id="settingsBtn" class="ghost tb"><i data-ic="settings"></i><span data-t>Settings</span></button><button id="helpBtn" class="ghost tb"><i data-ic="help"></i><span data-t>Help</span></button>
+    <span class="wctl" hidden><button class="ghost wbtn" id="wMin" title="Minimize" aria-label="Minimize"><i data-ic="min"></i></button><button class="ghost wbtn" id="wMax" title="Maximize" aria-label="Maximize"><i data-ic="max"></i></button><button class="ghost wbtn wclose" id="wClose" title="Close" aria-label="Close"><i data-ic="close"></i></button></span>
   </header>
   <div id="shell">
   <aside>
