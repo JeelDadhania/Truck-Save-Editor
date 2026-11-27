@@ -1,7 +1,30 @@
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
-const LABELS = { adr: "ADR", long_dist: "Long distance", heavy: "High value cargo", fragile: "Fragile cargo", urgent: "Just-in-time delivery", mechanical: "Ecodriving" };
-let current = null; // save folder currently open
+
+const SKILLS = {
+  adr: "ADR (hazardous goods)", long_dist: "Long distance", heavy: "High value cargo",
+  fragile: "Fragile cargo", urgent: "Just-in-time delivery", mechanical: "Ecodriving",
+};
+const SIZES = [["6", "Tiny", 1], ["2", "Small", 3], ["3", "Large", 5]]; // [status, name, capacity]
+const CAP = { 0: 0, 6: 1, 2: 3, 3: 5 };
+
+let cur = null; // { dir, data }
+let tab = "profile";
+const pending = new Map(); // key -> action
+
+// ---------- tiny helpers ----------
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e[k] = v;
+  }
+  e.append(...kids.flat().filter((x) => x != null && x !== false));
+  return e;
+}
+const fmt = (n) => Number(n).toLocaleString("en-US");
+const num = (el) => Math.max(0, Math.round(+el.value) || 0);
 
 function toast(msg, err) {
   const t = $("toast");
@@ -11,69 +34,196 @@ function toast(msg, err) {
   toast.t = setTimeout(() => (t.className = ""), 4000);
 }
 
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
+function queue(key, action) {
+  pending.set(key, action);
+  const b = $("apply");
+  b.disabled = false;
+  b.textContent = `Save ${pending.size} change${pending.size > 1 ? "s" : ""}`;
+}
+function clearPending() {
+  pending.clear();
+  const b = $("apply");
+  b.disabled = true;
+  b.textContent = "No changes";
 }
 
+// ---------- sidebar ----------
 async function scan() {
   const list = $("profiles");
   list.replaceChildren();
   const profiles = await invoke("scan_profiles");
-  if (!profiles.length) list.append(el("p", "tag", "No profiles found"));
+  if (!profiles.length) list.append(h("p", { class: "tag" }, "No profiles found"));
   for (const p of profiles) {
-    const box = el("div", "profile");
-    const head = el("div", null, p.name);
-    head.append(el("span", "tag", p.game));
-    box.append(head);
-    if (!p.saves.length) box.append(el("div", "save", "No saves"));
-    for (const s of p.saves) {
-      const b = el("button", "save", s.name);
-      b.onclick = () => open(p, s, b);
-      box.append(b);
-    }
-    list.append(box);
+    list.append(
+      h("div", { class: "profile" },
+        h("div", {}, p.name, h("span", { class: "tag" }, p.game)),
+        !p.saves.length && h("div", { class: "save" }, "No saves"),
+        p.saves.map((s) => h("button", { class: "save", onclick: (e) => openSave(p, s, e.currentTarget) }, s.name))
+      )
+    );
   }
 }
 
-async function open(p, s, btn) {
+async function openSave(p, s, btn) {
+  if (pending.size && !confirm("Discard unsaved changes?")) return;
   try {
-    const d = await invoke("load_save", { dir: s.dir });
-    current = s.dir;
+    const data = await invoke("load_save", { dir: s.dir });
+    cur = { dir: s.dir, data };
+    clearPending();
     document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
     btn.classList.add("on");
     $("empty").hidden = true;
     $("editor").hidden = false;
     $("crumb").textContent = `${p.game} · ${p.name}`;
     $("title").textContent = s.name;
-    $("money").value = d.overview.money;
-    $("xp").value = d.overview.xp;
-    const box = $("skills");
-    box.replaceChildren();
-    for (const [k, v] of d.overview.skills) {
-      const l = el("label", "card");
-      const i = el("input");
-      i.type = "number"; i.min = 0; i.value = v; i.dataset.key = k;
-      l.append(el("span", null, LABELS[k] || k), i);
-      box.append(l);
-    }
+    render();
   } catch (e) {
     toast(String(e), true);
   }
 }
 
+// ---------- tabs ----------
+const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", drivers: "Drivers", backups: "Backups" };
+
+async function render() {
+  $("tabs").replaceChildren(
+    ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, label))
+  );
+  const panel = $("panel");
+  panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, drivers: driversTab, backups: backupsTab }[tab]());
+}
+
+function field(label, input, hint) {
+  return h("label", { class: "card" }, h("span", {}, label), input, hint && h("small", {}, hint));
+}
+
+// ---- Profile ----
+function profileTab() {
+  const o = cur.data.overview;
+  const money = h("input", { type: "number", min: 0, step: 1000, value: o.money, oninput: () => queue("money", { do: "set_money", value: num(money) }) });
+  const xp = h("input", { type: "number", min: 0, value: o.xp, oninput: () => queue("xp", { do: "set_xp", value: num(xp) }) });
+  const loan = h("input", { type: "number", min: 0, step: 10000, value: o.loan_limit, oninput: () => queue("loan", { do: "set_loan_limit", value: num(loan) }) });
+  const selects = [];
+  const skillCards = o.skills.map(([key, val]) => {
+    const isAdr = key === "adr";
+    const level = isAdr ? [...val.toString(2)].filter((c) => c === "1").length : Math.min(6, val);
+    const sel = h("select", {
+      onchange: () => queue("skill:" + key, { do: "set_skill", key, value: isAdr ? (1 << +sel.value) - 1 : +sel.value }),
+    }, [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === level }, "Level " + n)));
+    selects.push([key, sel]);
+    return field(SKILLS[key], sel);
+  });
+  const maxAll = h("button", {
+    class: "ghost",
+    onclick: () => selects.forEach(([key, sel]) => { sel.value = 6; sel.dispatchEvent(new Event("change")); }),
+  }, "Max all skills");
+  return h("div", {},
+    h("div", { class: "cards" },
+      field("Money", money, "In-game currency"),
+      field("Experience points", xp),
+      field("Loan limit", loan),
+      h("div", { class: "card" }, h("span", {}, "Distance driven"), h("b", {}, fmt(o.total_distance) + " km"))
+    ),
+    h("h3", {}, "Skills", maxAll),
+    h("div", { class: "cards" }, skillCards)
+  );
+}
+
+// ---- Trucks ----
+const pct = (v) => Math.round(v * 100);
+function bar(label, v, good) {
+  const p = pct(v);
+  const tone = good ? (p < 25 ? "bad" : p < 60 ? "mid" : "ok") : p > 50 ? "bad" : p > 20 ? "mid" : "ok";
+  return h("div", { class: "bar" }, h("span", {}, label), h("i", {}, h("u", { class: tone, style: `width:${Math.min(100, p)}%` })), h("b", {}, p + "%"));
+}
+
+function trucksTab() {
+  const v = cur.data.vehicles;
+  if (!v.length) return h("p", { class: "dim" }, "No vehicles found in this save.");
+  return h("div", {},
+    h("div", { class: "row" },
+      h("button", { onclick: () => { queue("repair_all", { do: "repair_all" }); toast("Repair everything queued"); } }, "Repair everything"),
+      h("span", { class: "dim" }, `${v.length} vehicles`)
+    ),
+    h("div", { class: "cards wide" }, v.map(vehicleCard))
+  );
+}
+
+function vehicleCard(x) {
+  const plate = h("input", { value: x.plate, maxLength: 12, oninput: () => queue("plate:" + x.id, { do: "set_plate", id: x.id, text: plate.value }) });
+  return h("div", { class: "card veh" },
+    h("div", { class: "vhead" }, h("b", {}, x.kind === "truck" ? "Truck" : "Trailer"), x.current && h("span", { class: "tag" }, "current")),
+    h("small", {}, fmt(x.odometer) + " km"),
+    x.kind === "truck" && [bar("Engine wear", x.engine), bar("Transmission", x.transmission), bar("Cabin", x.cabin)],
+    bar("Chassis wear", x.chassis),
+    x.fuel != null && bar("Fuel", x.fuel, true),
+    field("License plate", plate),
+    h("div", { class: "row" },
+      h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); toast("Repair queued"); } }, "Repair"),
+      x.fuel != null && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); toast("Refuel queued"); } }, "Fill tank")
+    )
+  );
+}
+
+// ---- Garages / Drivers / Backups (next up) ----
+function garagesTab() {
+  const g = cur.data.garages;
+  const rows = g.map((x) => {
+    const bigger = SIZES.filter(([, , cap]) => cap > (CAP[x.status] ?? 0));
+    const sel = h("select", { onchange: () => sel.value && queue("garage:" + x.id, { do: "upgrade_garage", id: x.id, status: +sel.value }) },
+      h("option", { value: "" }, bigger.length ? "Upgrade to…" : "Max size"),
+      bigger.map(([s, n]) => h("option", { value: s }, n)));
+    sel.disabled = !bigger.length;
+    return h("tr", {}, h("td", {}, x.city), h("td", {}, x.size), h("td", {}, sel));
+  });
+  return h("div", {},
+    h("div", { class: "row" }, h("button", {
+      onclick: () => { g.filter((x) => x.status !== 3).forEach((x) => queue("garage:" + x.id, { do: "upgrade_garage", id: x.id, status: 3 })); toast("All garages set to Large"); },
+    }, "Upgrade all to Large"), h("span", { class: "dim" }, "Garages can only be made bigger.")),
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "City"), h("th", {}, "Size"), h("th", {}, "Change"))), h("tbody", {}, rows))
+  );
+}
+
+function driversTab() {
+  const d = cur.data.drivers;
+  if (!d.length) return h("p", { class: "dim" }, "You have no hired drivers.");
+  return h("div", {}, d.map((x, i) =>
+    h("div", { class: "card veh" }, h("b", {}, "Driver " + (i + 1)),
+      h("div", { class: "cards" }, x.skills.map(([key, val]) => {
+        const isAdr = key === "adr";
+        const level = isAdr ? [...val.toString(2)].filter((c) => c === "1").length : Math.min(6, val);
+        const sel = h("select", { onchange: () => queue(`drv:${x.id}:${key}`, { do: "set_driver_skill", id: x.id, key, value: isAdr ? (1 << +sel.value) - 1 : +sel.value }) },
+          [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === level }, "Level " + n)));
+        return field(SKILLS[key], sel);
+      })))
+  ));
+}
+
+async function backupsTab() {
+  const list = await invoke("list_backups", { dir: cur.dir });
+  if (!list.length) return h("p", { class: "dim" }, "No backups yet. One is made automatically each time you save.");
+  return h("table", {}, h("tbody", {}, list.map((n) => {
+    const ts = +n.split("-").pop();
+    return h("tr", {}, h("td", {}, new Date(ts > 1e12 ? ts : ts * 1000).toLocaleString()),
+      h("td", {}, h("button", { class: "ghost", onclick: async () => {
+        if (!confirm("Restore this backup? Your current save is kept as a new backup.")) return;
+        try {
+          await invoke("restore_backup", { dir: cur.dir, name: n });
+          cur.data = await invoke("load_save", { dir: cur.dir });
+          clearPending(); toast("Backup restored"); render();
+        } catch (e) { toast(String(e), true); }
+      } }, "Restore")));
+  })));
+}
+
+// ---------- save ----------
 $("apply").onclick = async () => {
-  if (!current) return;
-  const actions = [
-    { do: "set_money", value: Math.round(+$("money").value) || 0 },
-    { do: "set_xp", value: Math.round(+$("xp").value) || 0 },
-    ...[...document.querySelectorAll("#skills input")].map((i) => ({ do: "set_skill", key: i.dataset.key, value: Math.round(+i.value) || 0 })),
-  ];
+  if (!cur || !pending.size) return;
   try {
-    await invoke("apply_edits", { dir: current, actions });
+    cur.data = await invoke("apply_edits", { dir: cur.dir, actions: [...pending.values()] });
+    clearPending();
     toast("Saved. A backup was kept next to the save.");
+    render();
   } catch (e) {
     toast(String(e), true);
   }

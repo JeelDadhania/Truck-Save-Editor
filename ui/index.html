@@ -15,22 +15,19 @@
   <main>
     <div id="empty">
       <h2>Pick a save</h2>
-      <p>Choose a profile on the left, then one of its saves. A backup of the save is made before every change.</p>
+      <p>Choose a profile on the left, then one of its saves. A backup is made before every change.</p>
     </div>
     <section id="editor" hidden>
       <header>
         <div><span id="crumb"></span><h2 id="title"></h2></div>
-        <button id="apply">Save changes</button>
+        <button id="apply" disabled>No changes</button>
       </header>
-      <div class="cards">
-        <label class="card"><span>Money</span><input id="money" type="number" min="0" step="1000"></label>
-        <label class="card"><span>Experience points</span><input id="xp" type="number" min="0"></label>
-      </div>
-      <h3>Skills</h3>
-      <div class="cards" id="skills"></div>
+      <nav id="tabs"></nav>
+      <div id="panel"></div>
     </section>
     <div id="toast"></div>
   </main>
+  <script src="mock.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

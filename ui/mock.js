@@ -1,0 +1,46 @@
+// Sample backend so the UI can be previewed in a normal browser. Not used inside the real app.
+if (!window.__TAURI__) {
+  const db = {
+    overview: { money: 1250000, xp: 48200, loan_limit: 1500000, total_distance: 84210,
+      skills: [["adr", 7], ["long_dist", 4], ["heavy", 3], ["fragile", 5], ["urgent", 2], ["mechanical", 6]] },
+    vehicles: [
+      { id: "t1", kind: "truck", plate: "GJ 05 AB 1234", current: true, fuel: 0.42, engine: 0.18, transmission: 0.1, cabin: 0.25, chassis: 0.3, odometer: 123456 },
+      { id: "t2", kind: "truck", plate: "HELLO", current: false, fuel: 0.9, engine: 0.02, transmission: 0.0, cabin: 0.0, chassis: 0.05, odometer: 5120 },
+      { id: "tr1", kind: "trailer", plate: "TR 4412", current: true, fuel: null, engine: 0, transmission: 0, cabin: 0, chassis: 0.22, odometer: 90210 },
+    ],
+    garages: [
+      { id: "g1", city: "berlin", status: 3, size: "Large" }, { id: "g2", city: "paris", status: 2, size: "Small" },
+      { id: "g3", city: "rome", status: 6, size: "Tiny" }, { id: "g4", city: "madrid", status: 0, size: "Not owned" },
+    ],
+    drivers: [
+      { id: "d1", skills: [["adr", 0], ["long_dist", 1], ["heavy", 2], ["fragile", 0], ["urgent", 1], ["mechanical", 3]] },
+      { id: "d2", skills: [["adr", 3], ["long_dist", 0], ["heavy", 0], ["fragile", 4], ["urgent", 0], ["mechanical", 0]] },
+    ],
+    backups: ["game.sii.backup-1795793000", "game.sii.backup-1795790000"],
+  };
+  const size = { 0: "Not owned", 6: "Tiny", 2: "Small", 3: "Large" };
+  const handlers = {
+    scan_profiles: () => [{ game: "ETS2", name: "Sample Driver", path: "x", saves: [{ dir: "s1", name: "quicksave", modified: 1 }, { dir: "s2", name: "autosave", modified: 0 }] }],
+    load_save: () => structuredClone({ overview: db.overview, vehicles: db.vehicles, garages: db.garages, drivers: db.drivers }),
+    list_backups: () => db.backups,
+    restore_backup: () => null,
+    apply_edits: ({ actions }) => {
+      for (const a of actions) {
+        const v = db.vehicles.find((x) => x.id === a.id);
+        if (a.do === "set_money") db.overview.money = a.value;
+        else if (a.do === "set_xp") db.overview.xp = a.value;
+        else if (a.do === "set_loan_limit") db.overview.loan_limit = a.value;
+        else if (a.do === "set_skill") db.overview.skills.find((s) => s[0] === a.key)[1] = a.value;
+        else if (a.do === "repair_all") db.vehicles.forEach((x) => Object.assign(x, { engine: 0, transmission: 0, cabin: 0, chassis: 0 }));
+        else if (a.do === "repair" && v) Object.assign(v, { engine: 0, transmission: 0, cabin: 0, chassis: 0 });
+        else if (a.do === "refuel" && v) v.fuel = 1;
+        else if (a.do === "set_plate" && v) v.plate = a.text;
+        else if (a.do === "upgrade_garage") { const g = db.garages.find((x) => x.id === a.id); g.status = a.status; g.size = size[a.status]; }
+        else if (a.do === "set_driver_skill") db.drivers.find((x) => x.id === a.id).skills.find((s) => s[0] === a.key)[1] = a.value;
+      }
+      db.backups.unshift("game.sii.backup-" + Date.now());
+      return handlers.load_save();
+    },
+  };
+  window.__TAURI__ = { core: { invoke: async (cmd, args) => handlers[cmd](args) }, mock: true };
+}
