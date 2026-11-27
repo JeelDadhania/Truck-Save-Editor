@@ -93,7 +93,7 @@ impl Sii {
 pub fn read(bytes: &[u8]) -> Result<Sii> {
     match bytes.get(..4) {
         Some(sig) if sig == SIG_ENCRYPTED => parse(&decrypt(bytes)?),
-        Some(sig) if sig == SIG_BINARY => Err("binary (BSII) save format is not supported yet".into()),
+        Some(sig) if sig == SIG_BINARY => Err("BSII: this save is in the binary format, which is not supported yet".into()),
         _ => parse(std::str::from_utf8(bytes).map_err(|e| format!("not valid text: {e}"))?),
     }
 }

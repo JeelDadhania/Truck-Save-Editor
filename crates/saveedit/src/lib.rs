@@ -3,9 +3,35 @@
 use serde::{Deserialize, Serialize};
 use sii::{Sii, Unit};
 
+pub mod profile;
+
 pub type Result<T> = std::result::Result<T, String>;
 
 pub const SKILLS: [&str; 6] = ["adr", "long_dist", "heavy", "fragile", "urgent", "mechanical"];
+
+/// Set `uset <key> "<value>"` in a game config.cfg text, adding the line if missing.
+pub fn set_cfg_value(cfg: &str, key: &str, value: &str) -> String {
+    let want = format!("uset {key} ");
+    let line = format!("uset {key} \"{value}\"");
+    let mut found = false;
+    let mut lines: Vec<String> = cfg
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with(&want) {
+                found = true;
+                line.clone()
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    if !found {
+        lines.push(line);
+    }
+    lines.join("
+") + "
+"
+}
 
 // ---------- value helpers ----------
 
@@ -595,6 +621,17 @@ driver_ai : _nameless.d1 {
         let n = s.0.unit("economy").unwrap().array("visited_cities").len();
         assert_eq!(s.0.unit("economy").unwrap().get_i64("visited_cities"), Some(n as i64));
         assert_eq!(s.0.unit("economy").unwrap().array("visited_cities_count").len(), n);
+    }
+
+    #[test]
+    fn cfg_edit() {
+        let c = "uset g_foo \"1\"
+uset g_save_format \"1\"
+";
+        assert_eq!(set_cfg_value(c, "g_save_format", "2"), "uset g_foo \"1\"
+uset g_save_format \"2\"
+");
+        assert!(set_cfg_value("uset a \"1\"", "g_save_format", "2").contains("uset g_save_format \"2\""));
     }
 
     #[test]

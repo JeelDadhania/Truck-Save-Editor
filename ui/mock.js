@@ -25,6 +25,9 @@ if (!window.__TAURI__) {
     scan_profiles: () => [{ game: "ETS2", name: "Sample Driver", path: "x", saves: [{ dir: "s1", name: "quicksave", modified: 1 }, { dir: "s2", name: "autosave", modified: 0 }] }],
     load_save: () => structuredClone({ overview: db.overview, vehicles: db.vehicles, garages: db.garages, drivers: db.drivers }),
     get_cities: () => structuredClone(db.cities),
+    profile_info: () => ({ name: "Sample Driver", company: "Sample Logistics", creation_time: 1700000000 }),
+    rename_profile: () => "x", clone_profile: () => "x", set_company: () => null,
+    fix_save_format: () => 'config.cfg',
     list_backups: () => db.backups,
     restore_backup: () => null,
     apply_edits: ({ actions }) => {

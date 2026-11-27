@@ -47,6 +47,10 @@ function clearPending() {
   b.textContent = "No changes";
 }
 
+function show(which) {
+  for (const id of ["empty", "pview", "editor"]) $(id).hidden = id !== which;
+}
+
 // ---------- sidebar ----------
 async function scan() {
   const list = $("profiles");
@@ -56,7 +60,7 @@ async function scan() {
   for (const p of profiles) {
     list.append(
       h("div", { class: "profile" },
-        h("div", {}, p.name, h("span", { class: "tag" }, p.game)),
+        h("button", { class: "phead", onclick: () => openProfile(p) }, p.name, h("span", { class: "tag" }, p.game)),
         !p.saves.length && h("div", { class: "save" }, "No saves"),
         p.saves.map((s) => h("button", { class: "save", onclick: (e) => openSave(p, s, e.currentTarget) }, s.name))
       )
@@ -72,11 +76,49 @@ async function openSave(p, s, btn) {
     clearPending();
     document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
     btn.classList.add("on");
-    $("empty").hidden = true;
-    $("editor").hidden = false;
+    show("editor");
     $("crumb").textContent = `${p.game} · ${p.name}`;
     $("title").textContent = s.name;
     render();
+  } catch (e) {
+    if (String(e).startsWith("BSII") && confirm("This save uses the binary format, which the editor cannot read yet.\n\nSwitch the game to readable saves? Close the game first, then save once in the game and open the new save here.")) {
+      try { await invoke("fix_save_format", { game: p.game }); toast("Done. Save again in the game, then rescan."); } catch (err) { toast(String(err), true); }
+      return;
+    }
+    toast(String(e), true);
+  }
+}
+
+// ---------- profile page ----------
+async function openProfile(p) {
+  if (pending.size && !confirm("Discard unsaved changes?")) return;
+  clearPending();
+  cur = null;
+  document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
+  try {
+    const info = await invoke("profile_info", { path: p.path });
+    const name = h("input", { value: info.name, maxLength: 20 });
+    const company = h("input", { value: info.company, maxLength: 20 });
+    const cloneName = h("input", { placeholder: "New profile name", maxLength: 20 });
+    const full = h("input", { type: "checkbox", class: "chk" });
+    const run = (fn, ok) => async () => {
+      try { await fn(); toast(ok); await scan(); show("empty"); } catch (e) { toast(String(e), true); }
+    };
+    $("pview").replaceChildren(
+      h("span", { class: "dim" }, p.game + " profile"),
+      h("h2", {}, info.name),
+      h("p", { class: "dim" }, "Close the game before changing profiles. Rename and company edits keep a backup of profile.sii."),
+      h("div", { class: "cards" },
+        h("div", { class: "card" }, h("span", {}, "Profile name"), name,
+          h("button", { onclick: run(() => invoke("rename_profile", { path: p.path, name: name.value }), "Profile renamed") }, "Rename")),
+        h("div", { class: "card" }, h("span", {}, "Company name"), company,
+          h("button", { onclick: run(() => invoke("set_company", { path: p.path, name: company.value }), "Company name saved") }, "Save")),
+        h("div", { class: "card" }, h("span", {}, "Clone profile"), cloneName,
+          h("label", { class: "inline" }, full, " Copy all saves (otherwise only the autosave)"),
+          h("button", { onclick: run(() => invoke("clone_profile", { path: p.path, name: cloneName.value, full: full.checked }), "Profile cloned") }, "Clone"))
+      )
+    );
+    show("pview");
   } catch (e) {
     toast(String(e), true);
   }

@@ -123,6 +123,41 @@ fn get_cities(dir: String, game: String) -> Result<Vec<saveedit::CityInfo>, Stri
 }
 
 #[tauri::command]
+fn profile_info(path: String) -> Result<saveedit::profile::ProfileInfo, String> {
+    saveedit::profile::profile_info(Path::new(&path))
+}
+
+#[tauri::command]
+fn rename_profile(path: String, name: String) -> Result<String, String> {
+    saveedit::profile::rename_profile(Path::new(&path), &name).map(|p| p.to_string_lossy().into())
+}
+
+#[tauri::command]
+fn clone_profile(path: String, name: String, full: bool) -> Result<String, String> {
+    saveedit::profile::clone_profile(Path::new(&path), &name, full).map(|p| p.to_string_lossy().into())
+}
+
+#[tauri::command]
+fn set_company(path: String, name: String) -> Result<(), String> {
+    saveedit::profile::set_company(Path::new(&path), &name)
+}
+
+/// Make the game write readable saves (g_save_format 2). The game must be closed.
+#[tauri::command]
+fn fix_save_format(game: String) -> Result<String, String> {
+    let folder = GAMES.iter().find(|g| g.0 == game).ok_or("unknown game")?.1;
+    for doc in documents() {
+        let cfg = doc.join(folder).join("config.cfg");
+        if let Ok(text) = fs::read_to_string(&cfg) {
+            fs::copy(&cfg, cfg.with_file_name(format!("config.cfg.backup-{}", now()))).map_err(|e| format!("backup failed: {e}"))?;
+            fs::write(&cfg, saveedit::set_cfg_value(&text, "g_save_format", "2")).map_err(|e| format!("write failed: {e}"))?;
+            return Ok(cfg.to_string_lossy().into());
+        }
+    }
+    Err("game config.cfg not found".into())
+}
+
+#[tauri::command]
 fn list_backups(dir: String) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(&dir)
         .into_iter()
@@ -150,7 +185,7 @@ fn restore_backup(dir: String, name: String) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![scan_profiles, load_save, apply_edits, get_cities, list_backups, restore_backup])
+        .invoke_handler(tauri::generate_handler![scan_profiles, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, list_backups, restore_backup])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }
