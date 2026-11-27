@@ -40,8 +40,10 @@ function toast(msg, err) {
   toast.t = setTimeout(() => (t.className = ""), 4000);
 }
 
+let onPending = null; // a tab can set this to refresh its own buttons when the queue changes
 function refreshApply() {
   const b = $("apply");
+  if (onPending) onPending();
   const n = [...pending.values()].flat().reduce((sum, a) => sum + (a.ids ? a.ids.length : 1), 0);
   b.disabled = !pending.size;
   b.textContent = n ? `Save ${n} change${n > 1 ? "s" : ""}` : "No changes";
@@ -162,6 +164,7 @@ async function openProfile(p) {
 const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", cities: "Cities", drivers: "Drivers", cargo: "Cargo market", freight: "Freight market", backups: "Backups" };
 
 async function render() {
+  onPending = null;
   $("tabs").replaceChildren(
     ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, label, k === "backups" && newTag()))
   );
@@ -226,7 +229,7 @@ async function profileTab() {
     if (syncInput) xpInput.value = pendingXp;
     drawHero();
   };
-  const lvlBtn = (label, to) => h("button", { class: "ghost", onclick: () => setXp(xpTopOf(steps, Math.max(0, Math.min(150, to())))) }, label);
+  const lvlBtn = (label, to) => { const target = xpTopOf(steps, Math.max(0, Math.min(150, to()))); return h("button", { class: "ghost", disabled: target === xpNow(), title: target === xpNow() ? "Already there" : "", onclick: () => setXp(target) }, label); };
   function drawHero() {
     const xp = xpNow(), l = levelOf(steps, xp), [, name, color] = levelTitle(l);
     const a = xpStart(steps, l), b = a + stepOf(steps, l);
@@ -258,7 +261,9 @@ async function profileTab() {
     draw();
     return row;
   });
-  const maxAll = h("button", { class: "ghost small", onclick: () => { o.skills.forEach(([key]) => queue("skill:" + key, { do: "set_skill", key, value: key === "adr" ? 63 : 6 })); toast("All skills set to max (save to apply)"); render(); } }, "Max all skills");
+  const skillsMaxed = () => o.skills.every(([key, val]) => (pending.get("skill:" + key)?.value ?? val) >= (key === "adr" ? 63 : 6));
+  const maxAll = h("button", { class: "ghost small", disabled: skillsMaxed(), title: skillsMaxed() ? "All skills are already at the maximum" : "", onclick: () => { o.skills.forEach(([key]) => queue("skill:" + key, { do: "set_skill", key, value: key === "adr" ? 63 : 6 })); toast("All skills set to max (save to apply)"); render(); } }, "Max all skills");
+  onPending = () => { const m = skillsMaxed(); maxAll.disabled = m; maxAll.title = m ? "All skills are already at the maximum" : ""; };
 
   // --- saved colors ---
   const colors = (pending.get("colors")?.colors || o.colors).slice();
@@ -305,18 +310,18 @@ const note = (text) => h("p", { class: "explain" }, text);
 // ---- Trucks ----
 const pct = (v) => Math.round(v * 100);
 const WRENCH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>';
-function bar(label, v, good, onRepair) {
-  const p = pct(v);
-  const tone = good ? (p < 25 ? "bad" : p < 60 ? "mid" : "ok") : p > 50 ? "bad" : p > 20 ? "mid" : "ok";
-  const fix = onRepair && h("button", { class: "wrench", title: "Repair " + label.toLowerCase(), disabled: p === 0, onclick: onRepair });
-  if (fix) fix.innerHTML = WRENCH;
-  return h("div", { class: "bar" }, h("span", {}, label), h("i", {}, h("u", { class: tone, style: `width:${Math.min(100, p)}%` })), h("b", {}, p + "%"), fix || h("span"));
-}
+const barTone = (v, good) => { const p = pct(v); return good ? (p < 25 ? "bad" : p < 60 ? "mid" : "ok") : p > 50 ? "bad" : p > 20 ? "mid" : "ok"; };
 
 let vehView = "all", vehSort = "name";
-const wearOf = (v) => Math.max(v.engine, v.transmission, v.cabin, v.chassis, v.wheels);
+const wearOf = (v) => Math.max(v.engine, v.transmission, v.cabin, v.chassis, v.wheels, v.cargo_damage || 0);
+
+// Every card registers a sync() so a click can update bars and buttons in place (the bars slide to the new value)
+const cardSyncs = new Set();
+let syncGlobal = () => {};
+const syncCards = () => { cardSyncs.forEach((f) => f()); syncGlobal(); };
 
 function trucksTab() {
+  cardSyncs.clear();
   const all = cur.data.vehicles;
   if (!all.length) return h("p", { class: "dim" }, "No trucks or trailers found in this save.");
   const sorts = { name: (a, b) => a.name.localeCompare(b.name), wear: (a, b) => wearOf(b) - wearOf(a), odometer: (a, b) => b.odometer - a.odometer };
@@ -324,55 +329,101 @@ function trucksTab() {
   const count = (k) => all.filter((v) => k === "all" || v.kind === k).length;
   const sortSel = h("select", { onchange: () => { vehSort = sortSel.value; render(); } },
     [["name", "Sort: name"], ["wear", "Sort: most worn"], ["odometer", "Sort: most driven"]].map(([k, l]) => h("option", { value: k, selected: k === vehSort }, l)));
+  const repairAllBtn = h("button", { onclick: () => { if (pending.has("repair_all")) unqueue("repair_all"); else queue("repair_all", { do: "repair_all" }); syncCards(); } });
+  syncGlobal = () => {
+    const queued = pending.has("repair_all");
+    repairAllBtn.replaceChildren(...(queued ? ["Undo repair everything"] : ["Repair everything ", newTag()]));
+    repairAllBtn.className = queued ? "ghost" : "";
+    repairAllBtn.disabled = !queued && all.every((v) => wearOf(v) < 0.005);
+    repairAllBtn.title = repairAllBtn.disabled ? "Nothing is worn" : "";
+  };
+  const grid = h("div", { class: "cards wide" }, list.map(vehicleCard));
+  syncCards();
   return h("div", {},
-    note("Your company's trucks and trailers. Each shows its model, where it is stored and who drives it. Use the wrench to repair one part, or Repair to fix the whole vehicle."),
+    note("Your company's trucks and trailers. Click a wrench or Repair and the bar fills up to show the result. Nothing is final until you press Save changes, and Undo takes it back."),
     h("div", { class: "row" },
       seg([["all", `All (${count("all")})`], ["truck", `Trucks (${count("truck")})`], ["trailer", `Trailers (${count("trailer")})`]], vehView, (k) => { vehView = k; render(); }),
-      sortSel,
-      h("button", { onclick: () => { queue("repair_all", { do: "repair_all" }); toast("Repair everything queued"); } }, "Repair everything ", newTag())),
-    h("div", { class: "cards wide" }, list.map(vehicleCard)));
+      sortSel, repairAllBtn),
+    grid);
 }
 
 // choose another owned garage with a free place for this vehicle
 function garageMover(x) {
-  const cap = (g) => g.capacity;
-  const options = cur.data.garages.filter((g) => g.status && g.id !== x.garage_id && (x.kind === "truck" ? g.vehicles < cap(g) : g.trailers < cap(g)));
+  const options = cur.data.garages.filter((g) => g.status && g.id !== x.garage_id && (x.kind === "truck" ? g.vehicles < g.capacity : g.trailers < g.capacity));
   const key = "move:" + x.id;
   const sel = h("select", { onchange: () => { if (sel.value) { queue(key, { do: "move_vehicle", id: x.id, garage: sel.value }); toast("Will move when you save"); } else unqueue(key); } },
     h("option", { value: "" }, pending.has(key) ? "Move cancelled? pick again" : "Move to another garage…"),
-    options.map((g) => h("option", { value: g.id }, `${g.city}  (${x.kind === "truck" ? g.vehicles : g.trailers}/${cap(g)})`)));
+    options.map((g) => h("option", { value: g.id }, `${g.city}  (${x.kind === "truck" ? g.vehicles : g.trailers}/${g.capacity})`)));
   if (pending.has(key)) sel.value = pending.get(key).garage;
   return h("div", { class: "mover" }, sel);
 }
 
 function vehicleCard(x) {
+  const bars = [];
+  const queuedPart = (p) => pending.has(`part:${x.id}:${p}`) || pending.has(`repair:${x.id}`) || pending.has("repair_all");
+  const fueled = () => pending.has(`refuel:${x.id}`);
+  const isCurrent = () => x.current || pending.get("current:" + x.kind)?.id === x.id;
+  const ownKeys = () => [...pending.keys()].filter((k) => k.startsWith(`part:${x.id}:`) || k === `repair:${x.id}` || k === `refuel:${x.id}` || (k === "current:" + x.kind && pending.get(k).id === x.id));
+
+  const mkBar = (label, base, opts) => {
+    const fill = h("u", {}), val = h("b", {});
+    const fix = opts.part ? h("button", { class: "wrench", title: "Repair " + label.toLowerCase(), onclick: () => { queue(`part:${x.id}:${opts.part}`, { do: "repair_part", id: x.id, part: opts.part }); syncCards(); } }) : null;
+    if (fix) fix.innerHTML = WRENCH;
+    bars.push({ fill, val, fix, base, ...opts });
+    return h("div", { class: "bar" }, h("span", {}, label), h("i", {}, fill), val, fix || h("span"));
+  };
+  const eff = (b) => (b.part ? (queuedPart(b.part) ? 0 : b.base) : fueled() ? 1 : b.base);
+
+  const trk = x.kind === "truck";
+  const barEls = [
+    trk && mkBar("Engine", x.engine, { part: "engine" }), trk && mkBar("Transmission", x.transmission, { part: "transmission" }), trk && mkBar("Cabin", x.cabin, { part: "cabin" }),
+  ];
+  const cargoBar = !trk && mkBar("Cargo damage", x.cargo_damage || 0, { part: "cargo" });
+  const bodyBar = mkBar(trk ? "Chassis" : "Body", x.chassis, { part: trk ? "chassis" : "body" });
+  const wheelBar = mkBar("Wheels", x.wheels, { part: "wheels" });
+  const fuelBar = x.fuel != null && mkBar("Fuel", x.fuel, { good: true });
+
   const plate = h("input", { value: x.plate, maxLength: 12, oninput: () => queue("plate:" + x.id, { do: "set_plate", id: x.id, text: plate.value }) });
   const fact = (k, v, dim) => h("div", { class: "fact" }, h("span", {}, k), h("b", { class: dim ? "dim" : "" }, v));
-  const part = (p) => () => { queue(`part:${x.id}:${p}`, { do: "repair_part", id: x.id, part: p }); toast("Repair queued"); render(); };
-  const queuedPart = (p) => pending.has(`part:${x.id}:${p}`) || pending.has(`repair:${x.id}`) || pending.has("repair_all");
-  const w = (p, v) => (queuedPart(p) ? 0 : v);
-  return h("div", { class: "card veh" + (x.current ? " current" : "") },
+
+  const repairBtn = h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); syncCards(); } }, "Repair all parts");
+  const fuelBtn = fuelBar && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); syncCards(); } }, "Fill tank");
+  const curBtn = h("button", { class: "ghost", onclick: () => { queue("current:" + x.kind, { do: "set_current", id: x.id }); syncCards(); } }, "Set as current");
+  const undo = h("button", { class: "ghost undo", title: "Take back the unsaved changes on this card", onclick: () => { ownKeys().forEach((k) => pending.delete(k)); refreshApply(); syncCards(); } }, "Undo");
+  const badgeBox = h("div", {});
+
+  const sync = () => {
+    for (const b of bars) {
+      const v = eff(b), changed = Math.abs(v - b.base) > 0.0049;
+      b.fill.style.width = Math.min(100, pct(v)) + "%";
+      b.fill.className = barTone(v, b.good) + (changed ? " pend" : "");
+      b.val.textContent = pct(v) + "%";
+      if (b.fix) { b.fix.disabled = v < 0.005; b.fix.title = v < 0.005 ? "Nothing to repair" : "Repair " + b.fix.title.replace(/^Repair /, ""); }
+    }
+    const wear = bars.filter((b) => b.part);
+    repairBtn.disabled = wear.every((b) => eff(b) < 0.005);
+    repairBtn.title = repairBtn.disabled ? "Nothing to repair" : "";
+    if (fuelBtn) { fuelBtn.disabled = eff(bars.find((b) => b.good)) >= 0.995; fuelBtn.title = fuelBtn.disabled ? "The tank is already full" : ""; }
+    curBtn.disabled = isCurrent();
+    curBtn.textContent = x.current ? "Current" : isCurrent() ? "Will be current" : "Set as current";
+    undo.hidden = ownKeys().length === 0;
+    badgeBox.replaceChildren(...[isCurrent() && badge(x.current ? "Current" : "Current (unsaved)", "hq"), badge(trk ? "Truck" : "Trailer", x.kind)].filter(Boolean));
+  };
+  cardSyncs.add(sync);
+
+  const card = h("div", { class: "card veh" },
     h("div", { class: "vhead" },
-      h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail)),
-      h("div", {}, x.current && badge("Current", "hq"), badge(x.kind === "truck" ? "Truck" : "Trailer", x.kind))),
+      h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail)), badgeBox),
     h("div", { class: "facts" },
       fact("Stored in", x.garage ? x.garage + " garage" : "Not in a garage", !x.garage),
       fact("Driver", x.driver || "Nobody", !x.driver),
       fact("Driven", fmtDist(x.odometer))),
-    x.kind === "truck" && [bar("Engine", w("engine", x.engine), false, part("engine")), bar("Transmission", w("transmission", x.transmission), false, part("transmission")), bar("Cabin", w("cabin", x.cabin), false, part("cabin"))],
-    x.kind === "trailer" && [
-      h("div", { class: "fact" }, h("span", {}, "Carrying"), h("b", { class: x.cargo || x.cargo_mass ? "" : "dim" }, x.cargo ? `${x.cargo}${x.cargo_mass ? " · " + fmt(Math.round(x.cargo_mass)) + " kg" : ""}` : x.cargo_mass ? fmt(Math.round(x.cargo_mass)) + " kg" : "Empty")),
-      bar("Cargo damage", w("cargo", x.cargo_damage), false, part("cargo"))],
-    bar(x.kind === "truck" ? "Chassis" : "Body", w(x.kind === "truck" ? "chassis" : "body", x.chassis), false, part(x.kind === "truck" ? "chassis" : "body")),
-    bar("Wheels", w("wheels", x.wheels), false, part("wheels")),
-    x.fuel != null && bar("Fuel", x.fuel, true),
+    !trk && h("div", { class: "fact" }, h("span", {}, "Carrying"), h("b", { class: x.cargo || x.cargo_mass ? "" : "dim" }, x.cargo ? `${x.cargo}${x.cargo_mass ? " · " + fmt(Math.round(x.cargo_mass)) + " kg" : ""}` : x.cargo_mass ? fmt(Math.round(x.cargo_mass)) + " kg" : "Empty")),
+    h("div", { class: "bars" }, [...barEls, cargoBar, bodyBar, wheelBar, fuelBar].filter(Boolean)),
     garageMover(x),
     field("License plate", plate),
-    h("div", { class: "row tight" },
-      h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); toast("Repair queued"); render(); } }, "Repair all parts"),
-      x.fuel != null && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); toast("Refuel queued"); } }, "Fill tank"),
-      !x.current && h("button", { class: "ghost", onclick: () => { queue("current:" + x.kind, { do: "set_current", id: x.id }); toast(`Will become your current ${x.kind}`); } }, "Set as current"),
-      x.kind === "truck" && h("button", { class: "ghost", title: "See every part, swap or remove tuning, copy this truck's setup to another truck", onclick: () => openParts(x) }, "Parts & tuning ", newTag()),
+    h("div", { class: "row tight" }, repairBtn, fuelBtn, curBtn,
+      trk && h("button", { class: "ghost", title: "See every part, swap or remove tuning, copy this truck's setup to another truck", onclick: () => openParts(x) }, "Parts & tuning ", newTag()),
       h("button", { class: "ghost", title: "Copy this paint job so you can paste it on another truck or trailer", onclick: async () => {
         try { await navigator.clipboard.writeText(await invoke("copy_paint", { dir: cur.dir, id: x.id })); toast("Paint copied"); } catch (e) { toast(String(e), true); }
       } }, "Copy paint"),
@@ -382,7 +433,9 @@ function vehicleCard(x) {
           queue("paint:" + x.id, { do: "paste_paint", id: x.id, data });
           toast("Paint will be pasted when you save");
         } catch (e) { toast("Could not read the clipboard: " + e, true); }
-      } }, "Paste paint")));
+      } }, "Paste paint"),
+      undo));
+  return card;
 }
 
 // ---- Cities ----
@@ -423,14 +476,17 @@ async function citiesTab() {
       h("td", { class: "dim right" }, c.count > 1 ? "×" + c.count : ""))));
     if (rows.length > 250) body.append(h("tr", {}, h("td"), h("td", { class: "dim", colSpan: 4 }, `…and ${rows.length - 250} more. Use the search to narrow it down.`)));
     if (!rows.length) body.append(h("tr", {}, h("td"), h("td", { class: "dim", colSpan: 4 }, "No cities match.")));
+    if (typeof visitBtn !== "undefined") { visitBtn.disabled = rows.every(eff); unvisitBtn.disabled = !rows.some(eff); }
   };
   const all = (v) => () => { shown().forEach((c) => setVisit(c, v)); syncCityEdits(); draw(); toast(v ? `Marked ${shown().length} cities as visited` : `Marked ${shown().length} cities as not visited`); };
+  const visitBtn = h("button", { onclick: all(true) }, "Visit all shown"), unvisitBtn = h("button", { class: "ghost", onclick: all(false) }, "Unvisit all shown");
   const search = h("input", { type: "search", class: "search", placeholder: "Search city, country or code (D, GB…)", value: cityFilter, oninput: () => { cityFilter = search.value; draw(); } });
   draw();
+  visitBtn.disabled = shown().every(eff); unvisitBtn.disabled = !shown().some(eff);
   return h("div", {},
     note("A ticked city counts as visited, which unlocks it on your map. The tool lists every city of the game, not only the ones you have been to."),
     h("div", { class: "row" }, segBox, search),
-    h("div", { class: "row" }, h("button", { onclick: all(true) }, "Visit all shown"), h("button", { class: "ghost", onclick: all(false) }, "Unvisit all shown"), info),
+    h("div", { class: "row" }, visitBtn, unvisitBtn, info),
     h("table", {}, body));
 }
 
@@ -459,15 +515,15 @@ function garagesTab() {
     }));
     if (!rows.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 4 }, "No garages match.")));
   };
-  const queueAll = (pick, to, msg) => () => { g.filter(pick).forEach((x) => queue("garage:" + x.id, { do: "set_garage_size", id: x.id, status: to })); toast(msg); draw(); };
+  const queueAll = (pick, to, msg) => () => { g.filter(pick).forEach((x) => queue("garage:" + x.id, { do: "set_garage_size", id: x.id, status: to })); toast(msg); render(); };
   const search = h("input", { type: "search", class: "search", placeholder: "Search city or code", value: grgFilter, oninput: () => { grgFilter = search.value; draw(); } });
   draw();
   return h("div", {},
     note("Pick a size to buy, upgrade, downgrade or sell a garage. Making one smaller or selling it only works while the slots that would disappear are empty. The HQ cannot be sold."),
     h("div", { class: "row" }, segBox, search),
     h("div", { class: "row" },
-      h("button", { onclick: queueAll((x) => !x.status, 3, "Buying every garage as Large") }, "Buy all missing (Large) ", newTag()),
-      h("button", { class: "ghost", onclick: queueAll((x) => x.status && x.capacity < 5, 3, "Upgrading every garage to Large") }, "Upgrade all to Large ", newTag())),
+      h("button", { disabled: !g.some((x) => !status(x)), title: g.some((x) => !status(x)) ? "" : "You own every garage", onclick: queueAll((x) => !status(x), 3, "Buying every garage as Large") }, "Buy all missing (Large) ", newTag()),
+      h("button", { class: "ghost", disabled: !g.some((x) => status(x) && status(x) !== 3), title: g.some((x) => status(x) && status(x) !== 3) ? "" : "Every owned garage is already large", onclick: queueAll((x) => status(x) && status(x) !== 3, 3, "Upgrading every garage to Large") }, "Upgrade all to Large ", newTag())),
     h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "City"), h("th", {}, ""), h("th", {}, "Contents"), h("th", {}, "Size"))), body));
 }
 
@@ -529,7 +585,7 @@ function driversTab() {
     h("p", { class: "explain warn" }, newTag(), " Hiring and dismissing follow how the game stores drivers, but have not been tried in the game yet. Try it on a copy of your save first."),
     h("div", { class: "row" }, segBox, search),
     h("div", { class: "row" },
-      h("button", { onclick: () => { queue("drivers_max", { do: "max_all_drivers" }); toast("All drivers set to max skills"); } }, "Max all drivers ", newTag()),
+      h("button", { disabled: pending.has("drivers_max") || d.every((x) => x.skills.every(([k, v]) => v >= (k === "adr" ? 63 : 6))), title: "Sets every driver's skills to the maximum", onclick: () => { queue("drivers_max", { do: "max_all_drivers" }); toast("All drivers set to max skills"); render(); } }, "Max all drivers ", newTag()),
       h("button", { class: "ghost", onclick: step(-1) }, "‹"), h("button", { class: "ghost", onclick: step(1) }, "›"), pager),
     h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Home"), h("th", {}, "Truck"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])), h("th", {}, ""))), body));
 }
