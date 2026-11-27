@@ -44,3 +44,4 @@ function openSettings() {
 }
 
 document.getElementById("settingsBtn").onclick = openSettings;
+document.getElementById("helpBtn").onclick = () => openHelp();

@@ -248,6 +248,42 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Settings files (game options, controls, shifter layouts) a profile has.
+#[tauri::command]
+fn settings_files(path: String) -> Vec<saveedit::profile::SettingsFile> {
+    saveedit::profile::settings_files(Path::new(&path))
+}
+
+#[tauri::command]
+fn copy_settings(from: String, to: String, names: Vec<String>) -> Result<usize, String> {
+    saveedit::profile::copy_settings(Path::new(&from), Path::new(&to), &names)
+}
+
+#[tauri::command]
+fn export_settings(path: String, names: Vec<String>, zip: String) -> Result<usize, String> {
+    saveedit::profile::export_settings(Path::new(&path), &names, Path::new(&zip))
+}
+
+#[tauri::command]
+fn zip_settings(zip: String) -> Result<Vec<saveedit::profile::SettingsFile>, String> {
+    saveedit::profile::zip_settings(Path::new(&zip))
+}
+
+#[tauri::command]
+fn import_settings(zip: String, to: String, names: Vec<String>) -> Result<usize, String> {
+    saveedit::profile::import_settings(Path::new(&zip), Path::new(&to), &names)
+}
+
+/// Open one of the project's own web pages in the browser. Anything else is refused.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    const OK: [&str; 3] = ["https://github.com/JeelDadhania/Truck-Save-Editor", "https://github.com/LIPtoH/TS-SE-Tool", "https://forum.scssoft.com"];
+    if !OK.iter().any(|l| url == *l || url.starts_with(&format!("{l}/"))) || url.contains(['&', '"', ' ', '^', '|', '<', '>']) {
+        return Err("that link is not allowed".into());
+    }
+    std::process::Command::new("cmd").args(["/C", "start", "", &url]).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 /// Every part of a truck, and the parts that could replace them.
 #[tauri::command]
 fn get_parts(dir: String, id: String) -> Result<saveedit::PartsView, String> {
@@ -341,7 +377,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

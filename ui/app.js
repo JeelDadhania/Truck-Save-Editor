@@ -8,6 +8,7 @@ const SKILLS = {
 const SIZES = [["6", "Tiny", 1], ["2", "Small", 3], ["3", "Large", 5]]; // [status, name, capacity]
 const CAP = { 0: 0, 6: 1, 2: 3, 3: 5 };
 
+let profilesCache = [];
 let cur = null; // { dir, game, data }
 let tab = "profile";
 const pending = new Map(); // key -> action
@@ -91,6 +92,7 @@ async function scan() {
   list.replaceChildren();
   renderFolders();
   const profiles = await invoke("scan_profiles");
+  profilesCache = profiles;
   if (!profiles.length) list.append(h("p", { class: "tag" }, "No profiles found"));
   for (const p of profiles) {
     list.append(
@@ -152,7 +154,8 @@ async function openProfile(p) {
         h("div", { class: "card" }, h("span", {}, "Clone profile"), cloneName,
           h("label", { class: "inline" }, full, " Copy all saves (otherwise only the autosave)"),
           h("button", { onclick: run(() => invoke("clone_profile", { path: p.path, name: cloneName.value, full: full.checked }), "Profile cloned") }, "Clone"))
-      )
+      ),
+      h("div", { class: "cards" }, await settingsCard(p))
     );
     show("pview");
   } catch (e) {

@@ -63,6 +63,9 @@ if (!window.__TAURI__) {
     copy_paint: ({ id }) => 'TSE-PAINT1:{"model":"x","path":"","colors":[]}',
     get_parts: () => structuredClone(db.parts),
     copy_parts: () => 'TSE-TRUCK1:{"model":"scania.r_2016","parts":[]}',
+    settings_files: () => [{ name: "config.cfg", size: 5000 }, { name: "config_local.cfg", size: 800 }, { name: "controls.sii", size: 12000 }, { name: "gearbox_scania_12.sii", size: 900 }],
+    copy_settings: ({ names }) => names.length, export_settings: ({ names }) => names.length, zip_settings: () => [{ name: "controls.sii", size: 1 }, { name: "config.cfg", size: 1 }], import_settings: ({ names }) => names.length,
+    open_link: () => null, check_update: () => null,
     get_market: () => structuredClone(db.market),
     get_avatar: () => null,
     set_avatar: () => null,
@@ -116,5 +119,5 @@ if (!window.__TAURI__) {
       return handlers.load_save();
     },
   };
-  window.__TAURI__ = { dialog: { open: async () => "Z:/Backups/ETS2 profiles" }, core: { invoke: async (cmd, args) => handlers[cmd](args) }, mock: true };
+  window.__TAURI__ = { dialog: { open: async () => "Z:/Backups/ETS2 profiles", save: async () => "Z:/x/settings.zip" }, core: { invoke: async (cmd, args) => handlers[cmd](args) }, mock: true };
 }
