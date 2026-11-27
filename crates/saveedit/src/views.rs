@@ -36,6 +36,10 @@ fn title(s: &str) -> String {
         .join(" ")
 }
 
+pub(crate) fn city_code(id: &str) -> String {
+    city_lookup(id).map_or(String::new(), |c| c[4].to_string())
+}
+
 pub fn city_name(id: &str) -> String {
     let id = id.trim_matches('"');
     city_lookup(id).map_or_else(|| title(id), |c| c[1].to_string())
@@ -385,6 +389,7 @@ pub struct VehicleInfo {
     pub plate: String,
     pub current: bool,
     pub garage: Option<String>,
+    pub garage_id: Option<String>,
     pub driver: Option<String>,
     pub fuel: Option<f32>,
     pub engine: f32,
@@ -412,13 +417,9 @@ impl Save {
         let p = self.player();
         let is = |k: &str| p.and_then(|p| p.get(k)) == Some(id);
         // where it is stored
-        let garage = self
-            .0
-            .units
-            .iter()
-            .filter(|g| g.class == "garage")
-            .find(|g| g.array("vehicles").contains(&id) || g.array("trailers").contains(&id))
-            .map(|g| city_name(g.name.rsplit('.').next().unwrap_or(&g.name)));
+        let home = self.0.units.iter().filter(|g| g.class == "garage").find(|g| g.array("vehicles").contains(&id) || g.array("trailers").contains(&id));
+        let garage = home.map(|g| city_name(g.name.rsplit('.').next().unwrap_or(&g.name)));
+        let garage_id = home.map(|g| g.name.clone());
         // who drives it
         let driver = if is("my_truck") || is("assigned_truck") || is("my_trailer") || is("assigned_trailer") {
             Some("You".to_string())
@@ -445,6 +446,7 @@ impl Save {
             plate: plain_plate(&sii::unquote(u.get("license_plate").unwrap_or(""))),
             current: is("my_truck") || is("my_trailer") || is("assigned_truck") || is("assigned_trailer"),
             garage,
+            garage_id,
             driver,
             fuel: u.get("fuel_relative").map(parse_f32),
             engine: f("engine_wear"),
@@ -518,6 +520,92 @@ impl Save {
         }
         let p = self.economy()?.get("player").map(String::from).ok_or("save has no player")?;
         self.named_mut(&p)?.set("hq_city", city);
+        Ok(())
+    }
+}
+
+const PAINT_KEYS: [&str; 6] = ["mask_r_color", "mask_g_color", "mask_b_color", "flake_color", "flip_color", "base_color"];
+const PAINT_TAG: &str = "TSE-PAINT1:";
+
+#[derive(Serialize, Deserialize)]
+struct Paint {
+    model: String,
+    path: String,
+    colors: Vec<(String, String)>,
+}
+
+impl Save {
+    fn paint_id(&self, id: &str) -> Option<String> {
+        let u = self.0.unit_by_name(id)?;
+        u.array("accessories").into_iter().find(|a| self.0.unit_by_name(a).is_some_and(|x| x.class == "vehicle_paint_job_accessory")).map(String::from)
+    }
+
+    /// The paint job as text you can paste onto another truck or trailer (the old tool's "copy paint settings").
+    pub fn copy_paint(&self, id: &str) -> Result<String> {
+        let pid = self.paint_id(id).ok_or("this vehicle has no paint job")?;
+        let u = self.0.unit_by_name(&pid).unwrap();
+        let paint = Paint {
+            model: self.vehicle_key(id).unwrap_or_default(),
+            path: u.get("data_path").unwrap_or("").to_string(),
+            colors: PAINT_KEYS.iter().filter_map(|k| u.get(k).map(|v| (k.to_string(), v.to_string()))).collect(),
+        };
+        Ok(format!("{PAINT_TAG}{}", serde_json::to_string(&paint).map_err(|e| e.to_string())?))
+    }
+
+    /// Colors always transfer; the paint file only when it is the same model.
+    pub fn paste_paint(&mut self, id: &str, data: &str) -> Result<()> {
+        let json = data.trim().strip_prefix(PAINT_TAG).ok_or("that is not copied paint data")?;
+        let paint: Paint = serde_json::from_str(json).map_err(|_| "the paint data is damaged".to_string())?;
+        let pid = self.paint_id(id).ok_or("this vehicle has no paint job")?;
+        let same_model = self.vehicle_key(id).is_some_and(|m| m == paint.model);
+        let u = self.named_mut(&pid)?;
+        for (k, v) in &paint.colors {
+            if PAINT_KEYS.contains(&k.as_str()) {
+                u.set(k, v);
+            }
+        }
+        if same_model && !paint.path.is_empty() {
+            u.set("data_path", &paint.path);
+        }
+        Ok(())
+    }
+
+    /// Store a vehicle in another garage you own. Trucks take a free slot; trailers join the list.
+    pub fn move_vehicle(&mut self, id: &str, to: &str) -> Result<()> {
+        let key = match self.0.unit_by_name(id).map(|u| u.class.as_str()) {
+            Some("vehicle") => "vehicles",
+            Some("trailer") => "trailers",
+            _ => return Err("that is not a truck or trailer".into()),
+        };
+        let target = self.0.unit_by_name(to).filter(|g| g.class == "garage").ok_or("no such garage")?;
+        let status = target.get_i64("status").unwrap_or(0);
+        let cap = garage_capacity(status).unwrap_or(0);
+        let city = city_name(target.name.rsplit('.').next().unwrap_or(""));
+        if status == 0 {
+            return Err(format!("you do not own a garage in {city}"));
+        }
+        if target.array(key).contains(&id) {
+            return Ok(());
+        }
+        let full = if key == "vehicles" { !target.array(key).contains(&"null") } else { target.array(key).len() >= cap };
+        if full {
+            return Err(format!("the garage in {city} is full"));
+        }
+        // leave the old garage, then take a slot in the new one
+        for g in self.0.units.iter_mut().filter(|g| g.class == "garage") {
+            let mut a = array_owned(g, key);
+            if let Some(i) = a.iter().position(|x| x == id) {
+                if key == "vehicles" { a[i] = "null".into() } else { a.remove(i); }
+                set_array(g, key, &a);
+            }
+        }
+        let g = self.named_mut(to)?;
+        let mut a = array_owned(g, key);
+        match a.iter().position(|x| x == "null").filter(|_| key == "vehicles") {
+            Some(i) => a[i] = id.to_string(),
+            None => a.push(id.to_string()),
+        }
+        set_array(g, key, &a);
         Ok(())
     }
 }

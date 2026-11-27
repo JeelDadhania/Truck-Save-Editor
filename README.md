@@ -3,16 +3,17 @@
 A fast, modern save editor for **Euro Truck Simulator 2** and **American Truck Simulator**, written in Rust (Tauri).
 
 ## Features
-- Finds your profiles and saves automatically (Steam and non-Steam)
-- Reads encrypted and plain-text saves
-- **Profile:** money, experience, loan limit, all skills
-- **Trucks & trailers:** repair, refuel, license plates
-- **Garages:** upgrade to a bigger size
-- **Cities:** mark visited cities, or visit them all
-- **Drivers:** edit hired drivers' skills
-- **Profiles:** rename, clone, change company name
-- **Backups:** a backup is made before every change, and any backup can be restored
-- Updates itself when a new version is released
+- Finds your profiles and saves automatically (Steam, non-Steam and any folder you add)
+- Reads text, binary and encrypted saves
+- **Profile:** level, skills (with icons), saved paint colors, money, XP, loan, HQ city, company name and photo
+- **Trucks and trailers:** model, where stored, who drives, per-part repair, refuel, plates, set current, move between garages, copy/paste paint
+- **Garages:** buy, upgrade, downgrade, sell, bulk actions
+- **Cities:** visited cities with search and filters
+- **Drivers:** names and skills of hired drivers and the driver pool
+- **Cargo market:** see offers, reset or randomize a company's cargo
+- **Freight market:** write your own jobs into a company's offers
+- **Profiles:** rename, clone, backups, restore, readable copy of a save
+- Display settings (km or miles, currency) and automatic updates
 
 ## Download
 Get the installer from the [Releases](../../releases) page.

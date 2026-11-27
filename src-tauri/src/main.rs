@@ -248,6 +248,18 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Paint of one vehicle as text for copy/paste.
+#[tauri::command]
+fn copy_paint(dir: String, id: String) -> Result<String, String> {
+    load(&dir)?.copy_paint(&id)
+}
+
+/// Companies, their job offers and cargo seeds, and the cargo/trailer catalog learned from this save.
+#[tauri::command]
+fn get_market(dir: String) -> Result<saveedit::Market, String> {
+    Ok(load(&dir)?.market())
+}
+
 /// The profile picture (avatar.png) as a data URL, or nothing if the profile has none.
 #[tauri::command]
 fn get_avatar(path: String) -> Option<String> {
@@ -317,7 +329,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

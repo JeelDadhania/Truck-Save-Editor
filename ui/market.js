@@ -1,0 +1,145 @@
+// ---- Cargo market and Freight market ----
+let marketCache = null;
+async function loadMarket() {
+  if (!marketCache || marketCache.dir !== cur.dir || marketCache.data === null) {
+    marketCache = { dir: cur.dir, data: await invoke("get_market", { dir: cur.dir }) };
+  }
+  return marketCache.data;
+}
+const hm = (min) => (min < 0 ? "overdue" : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} m`);
+const URGENCY = ["Standard", "Important", "Urgent"];
+const cityOptions = (companies, only) => {
+  const map = new Map();
+  companies.filter(only || (() => true)).forEach((c) => map.set(c.city_id, c));
+  return [...map.values()].sort((a, b) => a.city.localeCompare(b.city));
+};
+const cityLabel = (c) => `${c.city}${c.code ? ` [${c.code}]` : ""}`;
+
+// ---------- Cargo market ----------
+let cmCity = null;
+async function cargoTab() {
+  const m = await loadMarket();
+  const slotted = m.companies.filter((c) => c.slots > 0);
+  const cities = cityOptions(slotted);
+  if (!cities.some((c) => c.city_id === cmCity)) cmCity = cities[0]?.city_id;
+  const inCity = slotted.filter((c) => c.city_id === cmCity);
+  const sel = h("select", { onchange: () => { cmCity = sel.value; render(); } }, cities.map((c) => h("option", { value: c.city_id, selected: c.city_id === cmCity }, cityLabel(c))));
+  const status = (c) => {
+    const q = pending.get("seeds:" + c.id) || pending.get("seeds:city:" + cmCity);
+    return q ? (q.mode === "reset" ? "Cargo list will be reset when you save" : "Cargo list will be re-rolled when you save") : null;
+  };
+  const setCity = (mode) => () => {
+    inCity.forEach((c) => unqueue("seeds:" + c.id));
+    queue("seeds:city:" + cmCity, { do: "set_cargo_seeds", companies: inCity.map((c) => c.id), mode });
+    toast(mode === "reset" ? "Reset queued for every company in this city" : "Randomize queued for every company in this city");
+    render();
+  };
+  const setOne = (c, mode) => () => { unqueue("seeds:city:" + cmCity); queue("seeds:" + c.id, { do: "set_cargo_seeds", companies: [c.id], mode }); toast("Queued"); render(); };
+  const card = (c) => h("div", { class: "card veh" },
+    h("div", { class: "vhead" }, h("b", { class: "vname" }, c.name), badge(`${c.slots} offer slots`)),
+    status(c) && h("small", { class: "pendingnote" }, status(c)),
+    h("div", { class: "seeds" }, h("span", { class: "dim" }, "Cargo seeds (when the game next rolls cargo)"),
+      c.seeds.length ? h("div", { class: "seedlist" }, c.seeds.map((t) => h("span", { class: "seed" }, hm(t - m.game_time)))) : h("small", { class: "dim" }, "None: the game will roll new ones")),
+    h("table", { class: "mini" },
+      h("tbody", {}, c.offers.map((o) => h("tr", { class: o.empty ? "dim" : "" },
+        h("td", {}, "#" + (o.slot + 1)),
+        h("td", {}, o.empty ? "Empty slot" : `${o.cargo} → ${o.target_name}`),
+        h("td", { class: "right" }, o.empty ? "" : `${fmtDist(o.distance)} · ${hm(o.minutes_left)}`),
+        h("td", {}, !o.empty && badge(URGENCY[o.urgency], "u" + o.urgency)))))),
+    h("div", { class: "row tight" },
+      h("button", { class: "ghost", onclick: setOne(c, "reset") }, "Reset cargo list"),
+      h("button", { class: "ghost", onclick: setOne(c, "random") }, "Randomize cargo list")));
+  return h("div", {},
+    note("Each company decides which cargo it offers from its cargo seeds. Reset makes the game roll a fresh list. Randomize sets new random seeds, so the offers change. The table shows what is offered now."),
+    h("div", { class: "row" }, sel,
+      h("button", { onclick: setCity("reset") }, "Reset all in this city"),
+      h("button", { class: "ghost", onclick: setCity("random") }, "Randomize all in this city")),
+    h("div", { class: "cards wide" }, inCity.map(card)));
+}
+
+// ---------- Freight market ----------
+const fm = { srcCity: null, src: null, dstCity: null, dst: null, cargo: null, opt: 0, urgency: 0, hours: 72, km: "", search: "", jobs: [] };
+
+function syncJobs() {
+  for (const k of [...pending.keys()]) if (k.startsWith("job:")) pending.delete(k);
+  const used = {};
+  for (const j of fm.jobs) {
+    const slot = (used[j.company] = (used[j.company] ?? -1) + 1);
+    pending.set(`job:${j.company}:${slot}`, { do: "set_job", company: j.company, slot, target: j.target, cargo: j.cargo, urgency: j.urgency, distance: j.km, hours: j.hours,
+      variant: j.opt.variant, definition: j.opt.definition, units: j.opt.units, fill: j.opt.fill, truck: j.opt.truck, ferry_time: j.ferry_time, ferry_price: j.ferry_price });
+  }
+  refreshApply();
+}
+
+async function freightTab() {
+  const m = await loadMarket();
+  const slotted = m.companies.filter((c) => c.slots > 0);
+  const srcCities = cityOptions(slotted), dstCities = cityOptions(m.companies);
+  if (!srcCities.some((c) => c.city_id === fm.srcCity)) fm.srcCity = srcCities[0]?.city_id;
+  const srcCos = slotted.filter((c) => c.city_id === fm.srcCity);
+  if (!srcCos.some((c) => c.id === fm.src)) fm.src = srcCos[0]?.id;
+  if (!dstCities.some((c) => c.city_id === fm.dstCity)) fm.dstCity = dstCities[0]?.city_id;
+  const dstCos = m.companies.filter((c) => c.city_id === fm.dstCity);
+  if (!dstCos.some((c) => c.id === fm.dst)) fm.dst = dstCos[0]?.id;
+  const cargos = m.cargos.filter((c) => !fm.search || c.name.toLowerCase().includes(fm.search.toLowerCase()));
+  if (!cargos.some((c) => c.id === fm.cargo)) { fm.cargo = cargos[0]?.id; fm.opt = 0; }
+  const cargo = m.cargos.find((c) => c.id === fm.cargo);
+  const src = m.companies.find((c) => c.id === fm.src), dst = m.companies.find((c) => c.id === fm.dst);
+  const target = dst ? `${dst.key}.${dst.city_id}` : "";
+  const known = src && m.distances.find((d) => d.from_city === src.city_id && d.to === target);
+
+  const mk = (opts, value, onpick, cls) => { const s = h("select", { class: cls, onchange: () => onpick(s.value) }, opts); s.value = value ?? ""; return s; };
+  const rerender = () => render();
+  const kmInput = h("input", { type: "number", min: 1, max: 20000, value: fm.km !== "" ? fm.km : known ? known.km : "", placeholder: "km", oninput: () => { fm.km = kmInput.value === "" ? "" : +kmInput.value; } });
+  const add = (job) => {
+    const j = job || { company: src?.id, target, cargo: fm.cargo, opt: cargo?.options[fm.opt], urgency: fm.urgency, hours: fm.hours, km: +kmInput.value || known?.km || 0, ferry_time: known?.ferry_time || 0, ferry_price: known?.ferry_price || 0 };
+    if (!j.company || !j.target || !j.opt) return toast("Choose a source, destination, cargo and trailer first", true);
+    if (!(j.km > 0)) return toast("Enter the distance in km: this save has no record of that route", true);
+    const have = fm.jobs.filter((x) => x.company === j.company).length;
+    const comp = m.companies.find((c) => c.id === j.company);
+    if (have >= comp.slots) return toast(`${comp.name} only has ${comp.slots} offer slots`, true);
+    fm.jobs.push({ ...j, srcName: `${comp.name} (${comp.city})`, dstName: dst ? `${dst.name} (${dst.city})` : j.target, cargoName: m.cargos.find((c) => c.id === j.cargo)?.name || j.cargo });
+    syncJobs(); fm.km = ""; rerender();
+  };
+  const random = () => {
+    const pool = m.distances.filter((d) => src && d.from_city === src.city_id);
+    if (!src || !pool.length) return toast("No known routes from this source yet", true);
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const d = pick(pool), c = pick(m.cargos), o = pick(c.options);
+    const dco = m.companies.find((x) => `${x.key}.${x.city_id}` === d.to);
+    if (!dco) return;
+    add({ company: src.id, target: d.to, cargo: c.id, opt: o, urgency: Math.floor(Math.random() * 3), hours: fm.hours, km: d.km, ferry_time: d.ferry_time, ferry_price: d.ferry_price });
+  };
+  const optLabel = (o) => `${o.definition.replace("trailer_def.", "").replace(/\./g, " · ")} — ${o.units} unit${o.units > 1 ? "s" : ""}${o.seen > 1 ? ` (seen ${o.seen}×)` : ""}`;
+
+  const list = fm.jobs.length ? h("table", {},
+    h("thead", {}, h("tr", {}, ...["From", "To", "Cargo", "Distance", "Urgency", "Expires", ""].map((t) => h("th", {}, t)))),
+    h("tbody", {}, fm.jobs.map((j, i) => h("tr", {}, h("td", { class: "name" }, j.srcName), h("td", {}, j.dstName), h("td", {}, j.cargoName), h("td", {}, fmtDist(j.km)),
+      h("td", {}, badge(URGENCY[j.urgency], "u" + j.urgency)), h("td", { class: "dim" }, j.hours + " h"),
+      h("td", {}, h("button", { class: "x", title: "Remove", onclick: () => { fm.jobs.splice(i, 1); syncJobs(); rerender(); } }, "×")))))) : h("p", { class: "dim" }, "No jobs in the list yet.");
+
+  return h("div", {},
+    note("Add custom jobs to a company's offer list. Jobs fill the company's offer slots in order and replace what is there. Cargo and trailers come from offers that already exist in your save, so they are known to work."),
+    h("div", { class: "fmgrid" },
+      h("div", { class: "card" }, h("span", {}, "From (source)"),
+        mk(srcCities.map((c) => h("option", { value: c.city_id }, cityLabel(c))), fm.srcCity, (v) => { fm.srcCity = v; fm.km = ""; rerender(); }),
+        mk(srcCos.map((c) => h("option", { value: c.id }, `${c.name} · ${c.slots} slots`)), fm.src, (v) => { fm.src = v; fm.km = ""; rerender(); })),
+      h("div", { class: "card" }, h("span", {}, "To (destination)"),
+        mk(dstCities.map((c) => h("option", { value: c.city_id }, cityLabel(c))), fm.dstCity, (v) => { fm.dstCity = v; fm.km = ""; rerender(); }),
+        mk(dstCos.map((c) => h("option", { value: c.id }, c.name)), fm.dst, (v) => { fm.dst = v; fm.km = ""; rerender(); })),
+      h("div", { class: "card" }, h("span", {}, "Cargo"),
+        h("input", { type: "search", class: "search", placeholder: "Search cargo", value: fm.search, oninput: (e) => { fm.search = e.target.value; clearTimeout(fm.t); fm.t = setTimeout(rerender, 250); } }),
+        mk(cargos.slice(0, 400).map((c) => h("option", { value: c.id }, c.name)), fm.cargo, (v) => { fm.cargo = v; fm.opt = 0; rerender(); }),
+        cargo && mk(cargo.options.map((o, i) => h("option", { value: i }, optLabel(o))), fm.opt, (v) => { fm.opt = +v; })),
+      h("div", { class: "card" }, h("span", {}, "Details"),
+        h("label", { class: "inline" }, "Urgency ", mk(URGENCY.map((u, i) => h("option", { value: i }, u)), fm.urgency, (v) => { fm.urgency = +v; })),
+        h("label", { class: "inline" }, "Expires in (hours) ", h("input", { type: "number", min: 1, max: 720, value: fm.hours, oninput: (e) => { fm.hours = +e.target.value || 72; } })),
+        h("label", { class: "inline" }, "Distance (km) ", kmInput),
+        h("small", { class: "dim" }, known ? `Known route: ${known.km} km${known.ferry_time ? " by ferry" : ""}` : "This save has no record of this route: enter the distance."))),
+    h("div", { class: "row" },
+      h("button", { onclick: () => add() }, "Add job to list"),
+      h("button", { class: "ghost", onclick: random }, "Random job from this source"),
+      h("button", { class: "ghost", onclick: () => { fm.jobs = []; syncJobs(); rerender(); } }, "Clear list"),
+      h("span", { class: "dim" }, fm.jobs.length ? `${fm.jobs.length} job${fm.jobs.length > 1 ? "s" : ""} will be written when you save` : "")),
+    list);
+}

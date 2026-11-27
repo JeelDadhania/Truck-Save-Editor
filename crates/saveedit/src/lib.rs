@@ -6,6 +6,8 @@ use sii::{Sii, Unit};
 pub mod profile;
 mod views;
 pub use views::*;
+mod market;
+pub use market::*;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -285,6 +287,10 @@ pub enum Action {
     SetDriverSkill { id: String, key: String, value: i64 },
     MaxAllDrivers,
     SetHq { city: String },
+    PastePaint { id: String, data: String },
+    MoveVehicle { id: String, garage: String },
+    SetCargoSeeds { companies: Vec<String>, mode: String },
+    SetJob(JobSpec),
     SetColors { colors: Vec<Option<String>> },
     RepairPart { id: String, part: String },
     SetCurrent { id: String },
@@ -307,6 +313,10 @@ impl Save {
             Action::SetDriverSkill { id, key, value } => self.set_driver_skill(id, key, *value),
             Action::MaxAllDrivers => Ok(self.max_all_drivers()),
             Action::SetHq { city } => self.set_hq(city),
+            Action::PastePaint { id, data } => self.paste_paint(id, data),
+            Action::MoveVehicle { id, garage } => self.move_vehicle(id, garage),
+            Action::SetCargoSeeds { companies, mode } => self.set_cargo_seeds(companies, mode),
+            Action::SetJob(j) => self.set_job(j),
             Action::SetColors { colors } => self.set_colors(colors),
             Action::RepairPart { id, part } => self.repair_part(id, part),
             Action::SetCurrent { id } => self.set_current(id),
@@ -376,8 +386,19 @@ vehicle : _nameless.t1 {
  engine_wear: &3dcccccd
  chassis_wear: 0.5
  odometer: 1234
- accessories: 1
+ accessories: 3
  accessories[0]: _nameless.w1
+ accessories[1]: _nameless.pj
+ accessories[2]: _nameless.model
+}
+vehicle_paint_job_accessory : _nameless.pj {
+ mask_r_color: (1, 0, 0)
+ base_color: (0.5, 0.5, 0.5)
+ data_path: "/def/vehicle/truck/scania.r_2016/paint_job/a.sii"
+ refund: 10
+}
+vehicle_accessory : _nameless.model {
+ data_path: "/def/vehicle/truck/scania.r_2016/data.sii"
 }
 vehicle_wheel_accessory : _nameless.w1 {
  wear: &3f000000
@@ -590,6 +611,51 @@ driver_ai : _nameless.d1 {
     }
 
     #[test]
+    fn paint_copy_and_paste() {
+        let mut s = save();
+        let text = s.copy_paint("_nameless.t1").unwrap();
+        assert!(text.starts_with("TSE-PAINT1:"));
+        // change the colors, then paste the copy back
+        let pj = s.named_mut("_nameless.pj").unwrap();
+        pj.set("base_color", "(0, 0, 0)");
+        pj.set("data_path", "\"/def/vehicle/truck/other/paint_job/z.sii\"");
+        s.paste_paint("_nameless.t1", &text).unwrap();
+        let pj = s.0.unit_by_name("_nameless.pj").unwrap();
+        assert_eq!(pj.get("base_color"), Some("(0.5, 0.5, 0.5)"));
+        assert_eq!(pj.get("data_path"), Some("\"/def/vehicle/truck/scania.r_2016/paint_job/a.sii\""), "same model: the paint file comes along");
+        // a different model only receives the colors
+        let other = text.replace("scania.r_2016", "man.tgx").replace("(0.5, 0.5, 0.5)", "(0.1, 0.2, 0.3)");
+        s.paste_paint("_nameless.t1", &other).unwrap();
+        let pj = s.0.unit_by_name("_nameless.pj").unwrap();
+        assert_eq!(pj.get("base_color"), Some("(0.1, 0.2, 0.3)"));
+        assert!(pj.get("data_path").unwrap().contains("scania.r_2016"), "kept its own paint file");
+        assert!(s.paste_paint("_nameless.t1", "garbage").is_err());
+    }
+
+    #[test]
+    fn move_vehicles_between_garages() {
+        let mut s = save();
+        s.set_garage_size("garage.berlin", 3).unwrap();
+        s.named_mut("garage.paris").unwrap().set("vehicles[0]", "_nameless.t1");
+        assert_eq!(s.vehicles()[0].garage.as_deref(), Some("Paris"));
+        s.move_vehicle("_nameless.t1", "garage.berlin").unwrap();
+        assert_eq!(s.vehicles()[0].garage.as_deref(), Some("Berlin"));
+        assert_eq!(s.0.unit_by_name("garage.paris").unwrap().array("vehicles"), vec!["null", "null", "null"], "slot is freed, count unchanged");
+        assert!(s.move_vehicle("_nameless.t1", "garage.madrid").is_err(), "not an owned garage");
+        // trailers are a plain list
+        s.move_vehicle("_nameless.tr1", "garage.berlin").unwrap();
+        assert_eq!(s.0.unit_by_name("garage.berlin").unwrap().array("trailers"), vec!["_nameless.tr1"]);
+        s.move_vehicle("_nameless.tr1", "garage.paris").unwrap();
+        assert_eq!(s.0.unit_by_name("garage.berlin").unwrap().array("trailers").len(), 0);
+        assert_eq!(s.0.unit_by_name("garage.paris").unwrap().array("trailers"), vec!["_nameless.tr1"]);
+        // a full garage refuses
+        for i in 0..5 {
+            s.named_mut("garage.berlin").unwrap().set(&format!("vehicles[{i}]"), format!("_nameless.x{i}"));
+        }
+        assert!(s.move_vehicle("_nameless.t1", "garage.berlin").unwrap_err().contains("full"));
+    }
+
+    #[test]
     fn cfg_edit() {
         let c = "uset g_foo \"1\"
 uset g_save_format \"1\"
@@ -648,6 +714,24 @@ uset g_save_format \"2\"
             }
         }
         println!("ets2 cities visited: {}", s.cities("ETS2").iter().filter(|c| c.visited).count());
+        let vs = s.vehicles();
+        let paint = s.copy_paint(&vs[0].id).unwrap();
+        println!("paint copy: {} chars: {}", paint.len(), &paint[..paint.len().min(140)]);
+        s.paste_paint(&vs[1].id, &paint).unwrap();
+        s.move_vehicle(&vs[0].id, "garage.berlin").unwrap();
+        println!("moved truck to: {:?}", s.vehicles()[0].garage);
+        let mk = s.market();
+        println!("market: {} companies, {} cargos, {} distances, game_time {}", mk.companies.len(), mk.cargos.len(), mk.distances.len(), mk.game_time);
+        let busy = mk.companies.iter().find(|c| c.offers.iter().any(|o| !o.empty)).unwrap();
+        println!("first company: {} / {} slots {} seeds {:?} offers {:?}", busy.name, busy.city, busy.slots, &busy.seeds[..3.min(busy.seeds.len())], busy.offers.iter().filter(|o| !o.empty).take(2).map(|o| (&o.cargo, &o.target_name, o.distance, o.minutes_left, o.urgency)).collect::<Vec<_>>());
+        // write a job built only from things already in the save, then check it reads back
+        let (cargo, opt) = { let c = &mk.cargos[0]; (c.id.clone(), c.options[0].clone()) };
+        let dest = mk.companies.iter().find(|c| c.id != busy.id).unwrap();
+        s.set_job(&JobSpec { company: busy.id.clone(), slot: 0, target: format!("{}.{}", dest.key, dest.city_id), cargo: cargo.clone(), urgency: 1, distance: 500, hours: 48,
+            variant: opt.variant, definition: opt.definition, units: opt.units, fill: opt.fill, truck: opt.truck, ferry_time: 0, ferry_price: 0 }).unwrap();
+        let again = Save(sii::parse(&s.0.to_text()).unwrap()).market();
+        let o = &again.companies.iter().find(|c| c.id == busy.id).unwrap().offers[0];
+        assert_eq!((o.cargo_id.as_str(), o.minutes_left, o.distance), (cargo.as_str(), 48 * 60, 500));
         // edit + text round trip
         s.set_money(123_456_789).unwrap();
         s.repair_all();

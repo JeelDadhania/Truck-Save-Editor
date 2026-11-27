@@ -58,6 +58,7 @@ function clearPending() {
   pending.clear();
   cityEdits.clear();
   pendingXp = null;
+  if (typeof fm !== "undefined") fm.jobs = [];
   refreshApply();
 }
 
@@ -105,6 +106,7 @@ async function openSave(p, s, btn) {
   try {
     const data = await invoke("load_save", { dir: s.dir });
     cur = { dir: s.dir, game: p.game, profile: p, data };
+    marketCache = null;
     clearPending();
     document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
     btn.classList.add("on");
@@ -157,14 +159,14 @@ async function openProfile(p) {
 }
 
 // ---------- tabs ----------
-const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", cities: "Cities", drivers: "Drivers", backups: "Backups" };
+const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", cities: "Cities", drivers: "Drivers", cargo: "Cargo market", freight: "Freight market", backups: "Backups" };
 
 async function render() {
   $("tabs").replaceChildren(
     ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, label, k === "backups" && newTag()))
   );
   const panel = $("panel");
-  panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, cities: citiesTab, drivers: driversTab, backups: backupsTab }[tab]());
+  panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, cities: citiesTab, drivers: driversTab, cargo: cargoTab, freight: freightTab, backups: backupsTab }[tab]());
 }
 
 function field(label, input, hint) {
@@ -199,8 +201,8 @@ async function profileTab() {
   } });
   const info = await invoke("profile_info", { path: cur.profile.path }).catch(() => ({ company: "" }));
   const company = h("input", { value: info.company, maxLength: 20 });
-  const preview = h("small", {}, fmt(o.money));
-  const money = h("input", { type: "number", min: 0, step: 1000, value: o.money, oninput: () => { queue("money", { do: "set_money", value: num(money) }); preview.textContent = fmt(num(money)); } });
+  const preview = h("small", {}, fmtMoney(o.money));
+  const money = h("input", { type: "number", min: 0, step: 1000, value: o.money, oninput: () => { queue("money", { do: "set_money", value: num(money) }); preview.textContent = fmtMoney(num(money)); } });
   const owned = cur.data.garages.filter((g) => g.status);
   const hqSel = h("select", { onchange: () => queue("hq", { do: "set_hq", city: hqSel.value }) },
     owned.map((g) => h("option", { value: g.id.split(".").pop(), selected: g.id.split(".").pop() === o.hq_city }, g.city)));
@@ -331,6 +333,18 @@ function trucksTab() {
     h("div", { class: "cards wide" }, list.map(vehicleCard)));
 }
 
+// choose another owned garage with a free place for this vehicle
+function garageMover(x) {
+  const cap = (g) => g.capacity;
+  const options = cur.data.garages.filter((g) => g.status && g.id !== x.garage_id && (x.kind === "truck" ? g.vehicles < cap(g) : g.trailers < cap(g)));
+  const key = "move:" + x.id;
+  const sel = h("select", { onchange: () => { if (sel.value) { queue(key, { do: "move_vehicle", id: x.id, garage: sel.value }); toast("Will move when you save"); } else unqueue(key); } },
+    h("option", { value: "" }, pending.has(key) ? "Move cancelled? pick again" : "Move to another garage…"),
+    options.map((g) => h("option", { value: g.id }, `${g.city}  (${x.kind === "truck" ? g.vehicles : g.trailers}/${cap(g)})`)));
+  if (pending.has(key)) sel.value = pending.get(key).garage;
+  return h("div", { class: "mover" }, sel);
+}
+
 function vehicleCard(x) {
   const plate = h("input", { value: x.plate, maxLength: 12, oninput: () => queue("plate:" + x.id, { do: "set_plate", id: x.id, text: plate.value }) });
   const fact = (k, v, dim) => h("div", { class: "fact" }, h("span", {}, k), h("b", { class: dim ? "dim" : "" }, v));
@@ -344,16 +358,27 @@ function vehicleCard(x) {
     h("div", { class: "facts" },
       fact("Stored in", x.garage ? x.garage + " garage" : "Not in a garage", !x.garage),
       fact("Driver", x.driver || "Nobody", !x.driver),
-      fact("Driven", fmt(x.odometer) + " km")),
+      fact("Driven", fmtDist(x.odometer))),
     x.kind === "truck" && [bar("Engine", w("engine", x.engine), false, part("engine")), bar("Transmission", w("transmission", x.transmission), false, part("transmission")), bar("Cabin", w("cabin", x.cabin), false, part("cabin"))],
     bar(x.kind === "truck" ? "Chassis" : "Body", w(x.kind === "truck" ? "chassis" : "body", x.chassis), false, part(x.kind === "truck" ? "chassis" : "body")),
     bar("Wheels", w("wheels", x.wheels), false, part("wheels")),
     x.fuel != null && bar("Fuel", x.fuel, true),
+    garageMover(x),
     field("License plate", plate),
     h("div", { class: "row tight" },
       h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); toast("Repair queued"); render(); } }, "Repair all parts"),
       x.fuel != null && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); toast("Refuel queued"); } }, "Fill tank"),
-      !x.current && h("button", { class: "ghost", onclick: () => { queue("current:" + x.kind, { do: "set_current", id: x.id }); toast(`Will become your current ${x.kind}`); } }, "Set as current")));
+      !x.current && h("button", { class: "ghost", onclick: () => { queue("current:" + x.kind, { do: "set_current", id: x.id }); toast(`Will become your current ${x.kind}`); } }, "Set as current"),
+      h("button", { class: "ghost", title: "Copy this paint job so you can paste it on another truck or trailer", onclick: async () => {
+        try { await navigator.clipboard.writeText(await invoke("copy_paint", { dir: cur.dir, id: x.id })); toast("Paint copied"); } catch (e) { toast(String(e), true); }
+      } }, "Copy paint"),
+      h("button", { class: "ghost", onclick: async () => {
+        try {
+          const data = await navigator.clipboard.readText();
+          queue("paint:" + x.id, { do: "paste_paint", id: x.id, data });
+          toast("Paint will be pasted when you save");
+        } catch (e) { toast("Could not read the clipboard: " + e, true); }
+      } }, "Paste paint")));
 }
 
 // ---- Cities ----
@@ -497,6 +522,7 @@ async function backupsTab() {
         try {
           await invoke("restore_backup", { dir: cur.dir, name: n });
           cur.data = await invoke("load_save", { dir: cur.dir });
+          marketCache = null;
           clearPending(); toast("Backup restored"); render();
         } catch (e) { toast(String(e), true); }
       } }, "Restore")));
@@ -508,6 +534,7 @@ $("apply").onclick = async () => {
   if (!cur || !pending.size) return;
   try {
     cur.data = await invoke("apply_edits", { dir: cur.dir, actions: [...pending.values()].flat() });
+    marketCache = null;
     clearPending();
     toast("Saved. A backup was kept next to the save.");
     render();

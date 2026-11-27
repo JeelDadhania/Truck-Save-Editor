@@ -6,9 +6,9 @@ if (!window.__TAURI__) {
       level_steps: [200, 500, 700, 900, 1000, 1100, 1300, 1600, 1700, 2100, 2300, 2600, 2700, 2900, 3000, 3100, 3400, 3700, 4000, 4300, 4600, 4700, 4900, 5200, 5700, 5900, 6000, 6200, 6600, 6800],
       skills: [["adr", 21], ["long_dist", 4], ["heavy", 3], ["fragile", 5], ["urgent", 2], ["mechanical", 6]] },
     vehicles: [
-      { id: "t1", kind: "truck", name: "Scania R 2016", detail: "", plate: "DU BU 232", current: false, garage: "Duisburg", driver: null, fuel: 0.99, odometer: 20926, wheels: 0.4, ...wear(0.18, 0.1, 0.25, 0.3) },
-      { id: "t2", kind: "truck", name: "Volvo FH 2024", detail: "", plate: "KS KG 79", current: false, garage: "Berlin", driver: "Adam F.", fuel: 0.72, odometer: 799, wheels: 0.05, ...wear(0.02, 0, 0, 0.05) },
-      { id: "tr1", kind: "trailer", name: "Krone Dryliner", detail: "Dry freighter, 3 axles", plate: "KS TJ 110", current: false, garage: "Duisburg", driver: null, fuel: null, odometer: 1112, wheels: 0.1, ...wear(0, 0, 0, 0.22) },
+      { id: "t1", kind: "truck", name: "Scania R 2016", detail: "", plate: "DU BU 232", current: false, garage: "Duisburg", garage_id: "garage.duisburg", driver: null, fuel: 0.99, odometer: 20926, wheels: 0.4, ...wear(0.18, 0.1, 0.25, 0.3) },
+      { id: "t2", kind: "truck", name: "Volvo FH 2024", detail: "", plate: "KS KG 79", current: false, garage: "Berlin", garage_id: "garage.berlin", driver: "Adam F.", fuel: 0.72, odometer: 799, wheels: 0.05, ...wear(0.02, 0, 0, 0.05) },
+      { id: "tr1", kind: "trailer", name: "Krone Dryliner", detail: "Dry freighter, 3 axles", plate: "KS TJ 110", current: false, garage: "Duisburg", garage_id: "garage.duisburg", driver: null, fuel: null, odometer: 1112, wheels: 0.1, ...wear(0, 0, 0, 0.22) },
       { id: "tr2", kind: "trailer", name: "Krone Coolliner", detail: "Refrigerated, 3 axles", plate: "DU PU 937", current: false, garage: null, driver: null, fuel: null, odometer: 0, wheels: 0, ...wear(0, 0, 0, 0) },
     ],
     garages: [
@@ -27,10 +27,26 @@ if (!window.__TAURI__) {
   };
   const raw = "Berlin:D:germany,Paris:F:france,Roma:I:italy,Madrid:E:spain,Amsterdam:NL:netherlands,Wien:A:austria,Praha:CZ:czech,Warszawa:PL:poland,Lisboa:P:portugal,Oslo:N:norway,Stockholm:S:sweden,Helsinki:FIN:finland,Dublin:IRL:ireland,Bruxelles:B:belgium,Bern:CH:switzerland,Athina:GR:greece,Sofia:BG:bulgaria,Budapest:H:hungary,Zagreb:HR:croatia,Riga:LV:latvia,Aberdeen:GB:uk,Birmingham:GB:uk,Bratislava:SK:slovakia".split(",");
   db.cities = raw.map((r, i) => { const [name, code, country] = r.split(":"); return { id: name.toLowerCase(), name, code, country, game: "ETS2", visited: i % 3 === 0, count: i % 3 === 0 ? 2 + i : 0 }; });
+
+  // sample market data
+  const mcos = [["ns_oil", "NS Oil", "berlin", "Berlin", "D", 4], ["kaarfor", "Kaarfor", "paris", "Paris", "F", 3], ["trameri", "Trameri", "roma", "Roma", "I", 3], ["quarry", "Quarry", "berlin", "Berlin", "D", 2]];
+  const mcargo = [["cargo.acid", "Acid", [["trailer.scs_tank", "trailer_def.scs.tank.single_3", 2, "1", "volvo_fh", 9]]], ["cargo.barley", "Barley", [["trailer.scs_grain", "trailer_def.scs.grain.single_3", 3, "1", "man_tgx", 4], ["trailer.krone_dry", "trailer_def.krone.dryliner.single_3.dryvan", 2, "1", "daf_xf", 2]]], ["cargo.electronics", "Electronics", [["trailer.scs_box", "trailer_def.scs.box.single_3", 1, "1", "scania_r", 6]]]];
+  const gt = 2493;
+  db.market = {
+    game_time: gt,
+    companies: mcos.map(([key, name, cid, city, code, slots], i) => ({ id: `company.volatile.${key}.${cid}`, key, name, city_id: cid, city, code, slots,
+      seeds: Array.from({ length: slots ? 10 : 0 }, (_, k) => gt + 200 + ((i * 37 + k * 91) % 1500)),
+      offers: Array.from({ length: slots }, (_, s) => (s === slots - 1 ? { slot: s, empty: true, target: "", target_name: "", cargo_id: "null", cargo: "", urgency: 0, distance: 0, minutes_left: 0 }
+        : { slot: s, empty: false, target: "kaarfor.paris", target_name: "Kaarfor (Paris)", cargo_id: "cargo.acid", cargo: "Acid", urgency: (s + i) % 3, distance: 400 + s * 211, minutes_left: 120 + s * 340 })) })),
+    cargos: mcargo.map(([id, name, o]) => ({ id, name, options: o.map(([variant, definition, units, fill, truck, seen]) => ({ variant, definition, units, fill, truck, seen })) })),
+    distances: [{ from_city: "berlin", to: "kaarfor.paris", km: 1050, ferry_time: 0, ferry_price: 0 }, { from_city: "berlin", to: "trameri.roma", km: 1520, ferry_time: 0, ferry_price: 0 }],
+  };
   const size = { 0: "Not owned", 6: "Tiny", 2: "Small", 3: "Large" };
   const cap = { 0: 0, 6: 1, 2: 3, 3: 5 };
   const folders = [];
   const handlers = {
+    copy_paint: ({ id }) => 'TSE-PAINT1:{"model":"x","path":"","colors":[]}',
+    get_market: () => structuredClone(db.market),
     get_avatar: () => null,
     set_avatar: () => null,
     open_folder: () => null,
@@ -54,6 +70,10 @@ if (!window.__TAURI__) {
         else if (a.do === "set_xp") db.overview.xp = a.value;
         else if (a.do === "set_loan_limit") db.overview.loan_limit = a.value;
         else if (a.do === "set_skill") db.overview.skills.find((s) => s[0] === a.key)[1] = a.value;
+        else if (a.do === "set_cargo_seeds") a.companies.forEach((id) => { const c = db.market.companies.find((x) => x.id === id); c.seeds = a.mode === "reset" ? [] : Array.from({ length: 10 }, (_, k) => db.market.game_time + 180 + k * 120); });
+        else if (a.do === "set_job") { const c = db.market.companies.find((x) => x.id === a.company); const cg = db.market.cargos.find((x) => x.id === a.cargo); Object.assign(c.offers[a.slot], { empty: false, target: a.target, target_name: a.target, cargo_id: a.cargo, cargo: cg ? cg.name : a.cargo, urgency: a.urgency, distance: a.distance, minutes_left: a.hours * 60 }); }
+        else if (a.do === "paste_paint") { /* sample: nothing to change */ }
+        else if (a.do === "move_vehicle") { const x = db.vehicles.find((y) => y.id === a.id); const g = db.garages.find((y) => y.id === a.garage); x.garage = g.city; x.garage_id = g.id; }
         else if (a.do === "set_hq") db.overview.hq_city = a.city;
         else if (a.do === "set_colors") db.overview.colors = a.colors;
         else if (a.do === "set_current") db.vehicles.forEach((x) => { if (x.kind === db.vehicles.find((y) => y.id === a.id).kind) x.current = x.id === a.id; });
