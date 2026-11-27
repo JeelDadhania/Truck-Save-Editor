@@ -225,15 +225,19 @@ async function profileTab() {
   const hqSel = h("select", { onchange: () => queue("hq", { do: "set_hq", city: hqSel.value }) },
     owned.map((g) => h("option", { value: g.id.split(".").pop(), selected: g.id.split(".").pop() === o.hq_city }, cityNm(g.id.split(".").pop(), g.city))));
   const loan = h("input", { type: "number", min: 0, step: 10000, value: o.loan_limit, oninput: () => queue("loan", { do: "set_loan_limit", value: num(loan) }) });
-  const companyCard = h("div", { class: "company" },
-    h("div", { class: "avwrap" }, avatar, file,
-      h("button", { class: "ghost small", onclick: () => file.click() }, "Change photo ", newTag())),
-    h("div", { class: "cgrid" },
-      h("label", { class: "card" }, h("span", {}, "Company name"), company,
-        h("button", { class: "ghost small", onclick: async () => { try { await invoke("set_company", { path: cur.profile.path, name: company.value }); toast("Company name saved"); } catch (e) { toast(String(e), true); } } }, "Save name")),
-      field("Account money", money, preview),
-      field("HQ city", hqSel, "Only cities where you own a garage"),
-      field("Loan limit", loan)));
+  const stat = (icon, label, control, hint) => h("label", { class: "stat" }, h("span", { class: "statlabel" }, ic(icon, 14), label), control, hint && h("small", {}, hint));
+  const companyCard = h("div", { class: "banner" },
+    h("div", { class: "avwrap" }, avatar, file, h("button", { class: "ghost small", onclick: () => file.click() }, ic("plus", 13), "Change photo ", newTag())),
+    h("div", { class: "bmain" },
+      h("div", { class: "bname" },
+        h("span", { class: "dlabel" }, "Company name"),
+        h("div", { class: "bnamerow" }, company,
+          h("button", { class: "small", onclick: async () => { try { await invoke("set_company", { path: cur.profile.path, name: company.value }); toast("Company name saved"); } catch (e) { toast(String(e), true); } } }, ic("save", 13), "Save name")),
+        h("span", { class: "bsub" }, gameIcon(cur.game), " ", cur.profile.name)),
+      h("div", { class: "stats" },
+        stat("star", "Account money", money, preview),
+        stat("pin", "HQ city", hqSel, "Only cities where you own a garage"),
+        stat("backup", "Loan limit", loan))));
 
   // --- level hero ---
   const hero = h("div", { class: "hero" });
@@ -611,9 +615,8 @@ function driversTab() {
           [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === shownLevel }, n)));
         return h("td", {}, sel);
       }),
-      h("td", { class: "dim" }, x.garage ? [ic("garage", 14), " ", x.garage] : "—"),
       h("td", {}, action(x)))));
-    if (!list.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 11 }, drvView === "hired" ? "You have not hired any drivers yet. Pick one from the agencies or the reserve." : "No drivers match.")));
+    if (!list.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 10 }, drvView === "hired" ? "You have not hired any drivers yet. Pick one from the agencies or the reserve." : "No drivers match.")));
   };
   const search = h("input", { type: "search", class: "search", placeholder: "Search name or home city", value: drvFilter, oninput: () => { drvFilter = search.value; drvPage = 0; draw(); } });
   const step = (n) => () => { drvPage = Math.max(0, drvPage + n); draw(); };
@@ -625,7 +628,7 @@ function driversTab() {
     h("div", { class: "row" },
       h("button", { disabled: pending.has("drivers_max") || d.every((x) => x.skills.every(([k, v]) => v >= (k === "adr" ? 63 : 6))), title: "Sets every driver's skills to the maximum", onclick: () => { queue("drivers_max", { do: "max_all_drivers" }); toast("All drivers set to max skills"); render(); } }, "Max all drivers ", newTag()),
       h("button", { class: "ghost", onclick: step(-1) }, "‹"), h("button", { class: "ghost", onclick: step(1) }, "›"), pager),
-    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Home"), h("th", {}, "Truck"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])), h("th", {}, "Garage"), h("th", {}, ""))), body));
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Home"), h("th", {}, "Truck"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])), h("th", {}, "Hire"))), body));
 }
 
 async function backupsTab() {

@@ -115,3 +115,19 @@ function setTheme(t) {
   document.documentElement.dataset.theme = t === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : t;
 }
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => { if ((localStorage.getItem("tse-theme") || "system") === "system") setTheme("system"); });
+
+// A dropdown that shows a flag (or icon) in front of every option: items are {value, label, flag}
+function flagSelect(items, value, onpick) {
+  const menu = h("div", { class: "pmenu", hidden: true });
+  const wrap = h("div", { class: "pickwrap fsel" });
+  const cur = () => items.find((i) => i.value === value) || items[0];
+  const face = (i) => [i.flag ? h("img", { class: "flag", src: i.flag, alt: "" }) : null, h("span", { class: "fname" }, i.label)];
+  const draw = () => {
+    const btn = h("button", { class: "pick", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, h("span", { class: "plabel" }, ...face(cur())), h("span", { class: "chev" }, "▾"));
+    menu.replaceChildren(...items.map((i) => h("button", { class: "pitem" + (i.value === value ? " on" : ""), onclick: () => { value = i.value; menu.hidden = true; draw(); onpick(i.value); } }, h("span", { class: "plabel" }, ...face(i)))));
+    wrap.replaceChildren(btn, menu);
+  };
+  document.addEventListener("click", () => (menu.hidden = true));
+  draw();
+  return wrap;
+}
