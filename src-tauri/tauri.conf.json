@@ -3,17 +3,45 @@
   "productName": "Truck Save Editor",
   "version": "0.1.0",
   "identifier": "app.truck-save-editor",
-  "build": { "frontendDist": "../ui" },
+  "build": {
+    "frontendDist": "../ui"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "title": "Truck Save Editor", "width": 1100, "height": 720, "minWidth": 900, "minHeight": 600 }
+      {
+        "title": "Truck Save Editor",
+        "width": 1100,
+        "height": 720,
+        "minWidth": 900,
+        "minHeight": 600
+      }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"]
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU0QjMxMDRDMUNFRUYzQjEKUldTeDgrNGNUQkN6NURUY09JRUk2QndsMUtxUkNSY0U2SDhPd0oreFNMckV5a3U2ajQ3Z0hPUXcK",
+      "endpoints": [
+        "https://github.com/JeelDadhania/Truck-Save-Editor/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

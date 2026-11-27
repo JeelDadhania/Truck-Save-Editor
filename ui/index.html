@@ -8,14 +8,17 @@
 </head>
 <body>
   <aside>
-    <h1>Truck Save Editor</h1>
+    <h1><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M2 6h12v9H2zM15 9h4l3 3v3h-7zM6.5 19a2 2 0 100-4 2 2 0 000 4zm11 0a2 2 0 100-4 2 2 0 000 4z"/></svg>Truck Save Editor</h1>
     <div id="profiles"></div>
     <button id="rescan" class="ghost">Rescan profiles</button>
+    <button id="update" hidden></button>
+    <small id="ver"></small>
   </aside>
   <main>
     <div id="empty">
+      <svg viewBox="0 0 24 24" width="56" height="56" fill="currentColor" aria-hidden="true"><path d="M2 6h12v9H2zM15 9h4l3 3v3h-7zM6.5 19a2 2 0 100-4 2 2 0 000 4zm11 0a2 2 0 100-4 2 2 0 000 4z"/></svg>
       <h2>Pick a save</h2>
-      <p>Choose a profile on the left, then one of its saves. A backup is made before every change.</p>
+      <p>Choose a profile on the left, then one of its saves.<br>A backup is made before every change.</p>
     </div>
     <section id="pview" hidden></section>
     <section id="editor" hidden>

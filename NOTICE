@@ -3,7 +3,9 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 This project is a from-scratch rewrite inspired by TS SE Tool
 (https://github.com/LIPtoH/TS-SE-Tool) by LIPtoH, also Apache-2.0.
-No code from the original is included.
+No source code from the original is included. The list of game city names
+and countries in crates/saveedit/data/cities.csv is derived from data
+shipped with the original tool.
 
 Euro Truck Simulator 2 and American Truck Simulator are trademarks of SCS Software.
 This project is not affiliated with or endorsed by SCS Software.

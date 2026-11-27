@@ -2,6 +2,7 @@
 
 use saveedit::{Action, Save};
 use serde::Serialize;
+use tauri_plugin_updater::UpdaterExt;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -157,6 +158,23 @@ fn fix_save_format(game: String) -> Result<String, String> {
     Err("game config.cfg not found".into())
 }
 
+/// Returns the new version number if an update is available.
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    let up = app.updater().map_err(|e| e.to_string())?;
+    Ok(up.check().await.map_err(|e| e.to_string())?.map(|u| u.version))
+}
+
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let up = app.updater().map_err(|e| e.to_string())?;
+    if let Some(u) = up.check().await.map_err(|e| e.to_string())? {
+        u.download_and_install(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+        app.restart();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn list_backups(dir: String) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(&dir)
@@ -185,7 +203,8 @@ fn restore_backup(dir: String, name: String) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![scan_profiles, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, list_backups, restore_backup])
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![scan_profiles, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, list_backups, restore_backup])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

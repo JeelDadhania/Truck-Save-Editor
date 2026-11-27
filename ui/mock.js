@@ -22,7 +22,7 @@ if (!window.__TAURI__) {
   db.cities = names.map((n, i) => ({ id: n.toLowerCase(), name: n, country: ["germany", "france", "italy", "spain"][i % 4], game: "ETS2", visited: i % 3 === 0, count: i % 3 === 0 ? 2 : 0 }));
   const size = { 0: "Not owned", 6: "Tiny", 2: "Small", 3: "Large" };
   const handlers = {
-    scan_profiles: () => [{ game: "ETS2", name: "Sample Driver", path: "x", saves: [{ dir: "s1", name: "quicksave", modified: 1 }, { dir: "s2", name: "autosave", modified: 0 }] }],
+    scan_profiles: () => [{ game: "ETS2", name: "Sample Driver", path: "x", saves: [{ dir: "s1", name: "quicksave", modified: Date.now() / 1000 - 7200 }, { dir: "s2", name: "autosave", modified: Date.now() / 1000 - 90000 }] }],
     load_save: () => structuredClone({ overview: db.overview, vehicles: db.vehicles, garages: db.garages, drivers: db.drivers }),
     get_cities: () => structuredClone(db.cities),
     profile_info: () => ({ name: "Sample Driver", company: "Sample Logistics", creation_time: 1700000000 }),

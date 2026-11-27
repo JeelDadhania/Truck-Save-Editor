@@ -24,6 +24,12 @@ function h(tag, props, ...kids) {
   return e;
 }
 const fmt = (n) => Number(n).toLocaleString("en-US");
+const ago = (sec) => {
+  if (!sec) return "";
+  const d = Math.max(0, Date.now() / 1000 - sec);
+  const u = [[86400, "d"], [3600, "h"], [60, "m"]].find(([n]) => d >= n);
+  return u ? `${Math.floor(d / u[0])}${u[1]} ago` : "just now";
+};
 const num = (el) => Math.max(0, Math.round(+el.value) || 0);
 
 function toast(msg, err) {
@@ -62,7 +68,7 @@ async function scan() {
       h("div", { class: "profile" },
         h("button", { class: "phead", onclick: () => openProfile(p) }, p.name, h("span", { class: "tag" }, p.game)),
         !p.saves.length && h("div", { class: "save" }, "No saves"),
-        p.saves.map((s) => h("button", { class: "save", onclick: (e) => openSave(p, s, e.currentTarget) }, s.name))
+        p.saves.map((s) => h("button", { class: "save", onclick: (e) => openSave(p, s, e.currentTarget) }, h("span", {}, s.name), h("small", {}, ago(s.modified))))
       )
     );
   }
@@ -142,7 +148,8 @@ function field(label, input, hint) {
 // ---- Profile ----
 function profileTab() {
   const o = cur.data.overview;
-  const money = h("input", { type: "number", min: 0, step: 1000, value: o.money, oninput: () => queue("money", { do: "set_money", value: num(money) }) });
+  const preview = h("small", {}, fmt(o.money));
+  const money = h("input", { type: "number", min: 0, step: 1000, value: o.money, oninput: () => { queue("money", { do: "set_money", value: num(money) }); preview.textContent = fmt(num(money)); } });
   const xp = h("input", { type: "number", min: 0, value: o.xp, oninput: () => queue("xp", { do: "set_xp", value: num(xp) }) });
   const loan = h("input", { type: "number", min: 0, step: 10000, value: o.loan_limit, oninput: () => queue("loan", { do: "set_loan_limit", value: num(loan) }) });
   const selects = [];
@@ -161,7 +168,7 @@ function profileTab() {
   }, "Max all skills");
   return h("div", {},
     h("div", { class: "cards" },
-      field("Money", money, "In-game currency"),
+      field("Money", money, preview),
       field("Experience points", xp),
       field("Loan limit", loan),
       h("div", { class: "card" }, h("span", {}, "Distance driven"), h("b", {}, fmt(o.total_distance) + " km"))
@@ -305,3 +312,19 @@ $("apply").onclick = async () => {
 
 $("rescan").onclick = scan;
 scan();
+
+// ---------- updates (real app only) ----------
+if (!window.__TAURI__.mock) {
+  window.__TAURI__.app?.getVersion().then((v) => ($("ver").textContent = "v" + v));
+  invoke("check_update").then((v) => {
+    if (!v) return;
+    const b = $("update");
+    b.hidden = false;
+    b.textContent = `Update to ${v}`;
+    b.onclick = async () => {
+      b.disabled = true;
+      b.textContent = "Installing…";
+      try { await invoke("install_update"); } catch (e) { toast(String(e), true); b.disabled = false; b.textContent = `Update to ${v}`; }
+    };
+  }).catch(() => {}); // offline, or no release published yet
+}
