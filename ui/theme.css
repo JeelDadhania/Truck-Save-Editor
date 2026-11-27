@@ -336,3 +336,28 @@ button.ghost.langblank { font-size: 13px; font-weight: 400; }
 .wbtn:hover { background: var(--hover) !important; color: var(--text) !important; }
 .wbtn.wclose:hover { background: #e5484d !important; color: #fff !important; }
 #topbar { padding-right: 14px; user-select: none; }
+
+/* ---- launcher layout: pickers in the top bar, content full width ---- */
+aside { display: none; }
+#topbar { height: 54px; gap: 10px; }
+.tbpick { display: flex; align-items: center; gap: 8px; margin-left: 12px; padding-left: 14px; border-left: 1px solid var(--line); min-width: 0; }
+.tbpick .pick { min-height: 34px; padding: 4px 10px; }
+.tbpick .pickwrap { min-width: 0; }
+.ppick .pick { min-width: 230px; }
+.spick .pick { min-width: 190px; }
+.tbpick .pmenu { min-width: 100%; width: max-content; max-width: 420px; }
+.tbpick .pitem { justify-content: space-between; gap: 18px; }
+.iconbtn { padding: 0; width: 34px; min-height: 34px !important; justify-content: center; }
+.iconbtn .ico { margin: 0; }
+.foldwrap { position: relative; }
+.fpop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: 360px; background: var(--panel); border: 1px solid var(--line2); border-top: 2px solid var(--brand); padding: 14px 16px; }
+.fpop[hidden] { display: none; }
+.fpop .folder code { max-width: 200px; }
+#shell main { padding: 0; }
+#shell main > #empty { padding: 32px 40px; }
+#shell main > #pview, #shell main > #editor { padding: 0; }
+#pview { padding: 28px 40px !important; }
+#editor > header { top: 0; margin: 0; padding: 22px 40px 14px; border-bottom: 0; }
+nav#tabs { margin: 0 0 22px; padding: 0 40px; }
+#panel { padding: 0 40px 40px; }
+@media (max-width: 900px) { #editor > header { padding: 18px 20px 10px; } nav#tabs { padding: 0 20px; } #panel { padding: 0 20px 30px; } .ppick .pick { min-width: 160px; } .spick .pick { min-width: 130px; } }

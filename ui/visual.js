@@ -145,3 +145,6 @@ function flagSelect(items, value, onpick) {
   document.getElementById("wMax").onclick = () => win.toggleMaximize();
   document.getElementById("wClose").onclick = () => win.close();
 })();
+
+document.getElementById("foldBtn").onclick = (e) => { e.stopPropagation(); const f = document.getElementById("folders"); f.hidden = !f.hidden; };
+document.addEventListener("click", (e) => { const f = document.getElementById("folders"); if (f && !f.hidden && !f.contains(e.target)) f.hidden = true; });
