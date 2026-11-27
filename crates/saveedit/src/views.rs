@@ -1,0 +1,445 @@
+//! Readable listings (cities, garages, drivers, vehicles) and the edits that go with them.
+
+use super::*;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+// ---------- names ----------
+
+/// (id, display name, country, game, country code); game is ETS2, ATS or MOD.
+fn city_db() -> &'static Vec<[&'static str; 5]> {
+    static DB: OnceLock<Vec<[&'static str; 5]>> = OnceLock::new();
+    DB.get_or_init(|| {
+        include_str!("../data/cities.csv")
+            .lines()
+            .filter_map(|l| {
+                let mut p = l.split(';');
+                Some([p.next()?, p.next()?, p.next()?, p.next()?, p.next().unwrap_or("")])
+            })
+            .collect()
+    })
+}
+
+fn city_lookup(id: &str) -> Option<&'static [&'static str; 5]> {
+    static MAP: OnceLock<HashMap<&'static str, &'static [&'static str; 5]>> = OnceLock::new();
+    MAP.get_or_init(|| city_db().iter().map(|c| (c[0], c)).collect()).get(id).copied()
+}
+
+fn title(s: &str) -> String {
+    s.split(['_', ' '])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn city_name(id: &str) -> String {
+    let id = id.trim_matches('"');
+    city_lookup(id).map_or_else(|| title(id), |c| c[1].to_string())
+}
+
+fn driver_names(game: &str) -> &'static HashMap<String, String> {
+    static ETS2: OnceLock<HashMap<String, String>> = OnceLock::new();
+    static ATS: OnceLock<HashMap<String, String>> = OnceLock::new();
+    let (cell, text) = if game == "ATS" {
+        (&ATS, include_str!("../data/driver_names_ats.csv"))
+    } else {
+        (&ETS2, include_str!("../data/driver_names_ets2.csv"))
+    };
+    cell.get_or_init(|| text.lines().filter_map(|l| l.split_once(';')).map(|(k, v)| (k.to_string(), v.trim().trim_start_matches('+').to_string())).collect())
+}
+
+fn brand_name(b: &str) -> String {
+    match b {
+        "daf" => "DAF".into(),
+        "man" => "MAN".into(),
+        "mercedes" => "Mercedes-Benz".into(),
+        "iveco" => "Iveco".into(),
+        "renault" => "Renault".into(),
+        "scs" => "SCS".into(),
+        "schwmuller" => "Schwarzmüller".into(),
+        "kassbohrer" | "kassboh" => "Kässbohrer".into(),
+        "intnational" | "international" => "International".into(),
+        other => title(other),
+    }
+}
+
+fn model_name(m: &str) -> String {
+    m.split('_')
+        .map(|t| match t {
+            "hiway" => "Hi-Way".into(),
+            t if t.starts_with("euro") && t.len() > 4 => format!("Euro {}", &t[4..]),
+            t if t.chars().all(|c| c.is_ascii_digit()) => t.to_string(),
+            t if t.chars().any(|c| c.is_ascii_digit()) && t.chars().any(|c| c.is_ascii_alphabetic()) => {
+                if t.len() <= 5 {
+                    t.to_uppercase()
+                } else {
+                    let i = t.find(|c: char| c.is_ascii_digit()).unwrap();
+                    format!("{} {}", title(&t[..i]), &t[i..])
+                }
+            }
+            t if t.len() <= 3 => t.to_uppercase(),
+            t => title(t),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// "scania.r_2016" -> "Scania R 2016"
+pub fn vehicle_name(key: &str) -> String {
+    let (b, m) = key.split_once('.').unwrap_or((key, ""));
+    format!("{} {}", brand_name(b), model_name(m)).trim().to_string()
+}
+
+fn body_name(b: &str) -> String {
+    match b {
+        "container" => "Container carrier".into(),
+        "curtainside" => "Curtainsider".into(),
+        "dryvan" => "Dry freighter".into(),
+        "flatbed" => "Flatbed".into(),
+        "insulated" => "Insulated".into(),
+        "log" => "Log".into(),
+        "refrigerated" => "Refrigerated".into(),
+        other => title(other),
+    }
+}
+
+// ---------- cities ----------
+
+#[derive(Debug, Serialize, Clone)]
+pub struct CityInfo {
+    pub id: String,
+    pub name: String,
+    pub country: String,
+    pub code: String,
+    pub game: String,
+    pub visited: bool,
+    pub count: i64,
+}
+
+impl Save {
+    /// Every city of `game` ("ETS2" / "ATS") sorted by name, plus every city the save marks visited.
+    pub fn cities(&self, game: &str) -> Vec<CityInfo> {
+        let Ok(eco) = self.economy() else { return vec![] };
+        let ids = eco.array("visited_cities");
+        let counts = eco.array("visited_cities_count");
+        let visit = |id: &str| -> (bool, i64) {
+            ids.iter().position(|i| *i == id).map_or((false, 0), |at| (true, counts.get(at).and_then(|v| v.parse().ok()).unwrap_or(0)))
+        };
+        let mut out: Vec<CityInfo> = city_db()
+            .iter()
+            .filter(|c| c[3] == game)
+            .map(|c| {
+                let (visited, count) = visit(c[0]);
+                CityInfo { id: c[0].into(), name: c[1].into(), country: c[2].replace('_', " "), code: c[4].into(), game: c[3].into(), visited, count }
+            })
+            .collect();
+        // visited cities that are not in this game's list (mod cities, other map) still show up
+        for id in &ids {
+            if !out.iter().any(|c| c.id == *id) {
+                let (visited, count) = visit(id);
+                let known = city_lookup(id);
+                out.push(CityInfo {
+                    id: id.to_string(),
+                    name: city_name(id),
+                    country: known.map_or(String::new(), |c| c[2].replace('_', " ")),
+                    code: known.map_or(String::new(), |c| c[4].into()),
+                    game: known.map_or("MOD".into(), |c| c[3].into()),
+                    visited,
+                    count,
+                });
+            }
+        }
+        out.sort_by_key(|c| c.name.to_lowercase());
+        out
+    }
+
+    /// Mark cities visited or not. Keeps the id and count arrays in step.
+    pub fn set_visited(&mut self, ids: &[String], visited: bool) -> Result<()> {
+        let eco = self.economy_mut()?;
+        let mut cities = array_owned(eco, "visited_cities");
+        let mut counts = array_owned(eco, "visited_cities_count");
+        counts.resize(cities.len(), "1".into());
+        for id in ids {
+            let at = cities.iter().position(|c| c == id);
+            match (at, visited) {
+                (None, true) => {
+                    cities.push(id.clone());
+                    counts.push("1".into());
+                }
+                (Some(i), false) => {
+                    cities.remove(i);
+                    counts.remove(i);
+                }
+                _ => {}
+            }
+        }
+        set_array(eco, "visited_cities", &cities);
+        set_array(eco, "visited_cities_count", &counts);
+        Ok(())
+    }
+
+    pub fn set_visited_all(&mut self, game: &str, visited: bool) -> Result<()> {
+        let ids: Vec<String> = city_db().iter().filter(|c| c[3] == game).map(|c| c[0].to_string()).collect();
+        self.set_visited(&ids, visited)
+    }
+}
+
+// ---------- garages ----------
+
+#[derive(Debug, Serialize, Clone)]
+pub struct GarageInfo {
+    pub id: String,
+    pub city: String,
+    pub code: String,
+    pub hq: bool,
+    pub status: i64,
+    pub size: &'static str,
+    pub capacity: usize,
+    pub vehicles: usize,
+    pub drivers: usize,
+    pub trailers: usize,
+}
+
+fn used(list: &[&str]) -> usize {
+    list.iter().filter(|x| **x != "null").count()
+}
+
+impl Save {
+    pub fn garages(&self) -> Vec<GarageInfo> {
+        let Ok(eco) = self.economy() else { return vec![] };
+        let hq = self.player().and_then(|p| p.get("hq_city")).unwrap_or("").to_string();
+        let mut out: Vec<GarageInfo> = eco
+            .array("garages")
+            .iter()
+            .filter_map(|id| {
+                let g = self.0.unit_by_name(id)?;
+                let status = g.get_i64("status").unwrap_or(0);
+                let city = g.name.rsplit('.').next().unwrap_or(&g.name);
+                Some(GarageInfo {
+                    id: id.to_string(),
+                    city: city_name(city),
+                    code: city_lookup(city).map_or(String::new(), |c| c[4].into()),
+                    hq: city == hq,
+                    status,
+                    size: garage_size(status),
+                    capacity: garage_capacity(status).unwrap_or(0),
+                    vehicles: used(&g.array("vehicles")),
+                    drivers: used(&g.array("drivers")),
+                    trailers: used(&g.array("trailers")),
+                })
+            })
+            .collect();
+        out.sort_by_key(|g| g.city.to_lowercase());
+        out
+    }
+
+    /// Buy, upgrade, downgrade or sell. 0 = not owned, 6 = tiny, 2 = small, 3 = large.
+    /// Shrinking is refused while vehicles or drivers sit in the slots that would disappear.
+    pub fn set_garage_size(&mut self, id: &str, status: i64) -> Result<()> {
+        let cap = garage_capacity(status).ok_or("unknown garage size")?;
+        let hq = self.player().and_then(|p| p.get("hq_city")).unwrap_or("").to_string();
+        let g = self.named_mut(id)?;
+        let city = city_name(g.name.rsplit('.').next().unwrap_or(&g.name));
+        let old = g.get_i64("status").unwrap_or(0);
+        if old == status {
+            return Ok(());
+        }
+        if status == 0 && g.name.rsplit('.').next() == Some(hq.as_str()) {
+            return Err(format!("{city} is your headquarters and cannot be sold"));
+        }
+        if status == 0 && used(&g.array("trailers")) > 0 {
+            return Err(format!("{city} still stores trailers; move them out before selling"));
+        }
+        let mut lists = vec![];
+        for (key, what) in [("vehicles", "vehicles"), ("drivers", "drivers")] {
+            let mut a = array_owned(g, key);
+            if cap < a.len() {
+                let stuck = a[cap..].iter().filter(|x| *x != "null").count();
+                if stuck > 0 {
+                    return Err(format!("{city}: {stuck} {what} would be lost by this change; move them out first"));
+                }
+                a.truncate(cap);
+            } else {
+                a.resize(cap, "null".into());
+            }
+            lists.push((key, a));
+        }
+        for (key, a) in lists {
+            set_array(g, key, &a);
+        }
+        g.set("status", status);
+        Ok(())
+    }
+}
+
+// ---------- drivers ----------
+
+#[derive(Debug, Serialize, Clone)]
+pub struct DriverInfo {
+    pub id: String,
+    pub name: String,
+    pub home: String,
+    pub hired: bool,
+    pub truck: Option<String>,
+    pub skills: Vec<(String, i64)>,
+}
+
+impl Save {
+    fn game_tag(&self) -> &'static str {
+        // American saves use "us" map data
+        if self.0.units.iter().any(|u| u.get("map_path").is_some_and(|m| m.contains("usa"))) { "ATS" } else { "ETS2" }
+    }
+
+    /// Hired drivers first, then the pool of drivers that can be hired.
+    pub fn drivers(&self) -> Vec<DriverInfo> {
+        let hired: Vec<&str> = self.player().map(|p| p.array("drivers")).unwrap_or_default();
+        let names = driver_names(self.game_tag());
+        let mut out: Vec<DriverInfo> = self
+            .0
+            .units
+            .iter()
+            .filter(|u| u.class == "driver_ai")
+            .map(|u| {
+                let truck = ["assigned_truck", "adopted_truck"]
+                    .iter()
+                    .filter_map(|k| u.get(k))
+                    .find(|v| *v != "null")
+                    .and_then(|id| self.vehicle_key(id))
+                    .map(|k| vehicle_name(&k));
+                DriverInfo {
+                    id: u.name.clone(),
+                    name: names.get(&u.name).cloned().unwrap_or_else(|| format!("Driver {}", u.name.rsplit('.').next().unwrap_or(""))),
+                    home: match u.get("hometown") {
+                        Some(h) if h != "\"\"" && !h.is_empty() => city_name(h),
+                        _ => String::new(),
+                    },
+                    hired: hired.contains(&u.name.as_str()),
+                    truck,
+                    skills: SKILLS.iter().map(|k| (k.to_string(), u.get_i64(k).unwrap_or(0))).collect(),
+                }
+            })
+            .collect();
+        out.sort_by(|a, b| b.hired.cmp(&a.hired).then(a.name.cmp(&b.name)));
+        out
+    }
+}
+
+// ---------- vehicles ----------
+
+#[derive(Debug, Serialize, Clone)]
+pub struct VehicleInfo {
+    pub id: String,
+    pub kind: &'static str, // "truck" | "trailer"
+    pub name: String,
+    pub detail: String,
+    pub plate: String,
+    pub current: bool,
+    pub garage: Option<String>,
+    pub driver: Option<String>,
+    pub fuel: Option<f32>,
+    pub engine: f32,
+    pub transmission: f32,
+    pub cabin: f32,
+    pub chassis: f32,
+    pub odometer: i64,
+}
+
+impl Save {
+    /// The model key ("scania.r_2016") read from the vehicle's parts list.
+    fn vehicle_key(&self, id: &str) -> Option<String> {
+        let u = self.0.unit_by_name(id)?;
+        u.array("accessories").iter().find_map(|a| {
+            let path = sii::unquote(self.0.unit_by_name(a)?.get("data_path")?);
+            let rest = path.strip_prefix("/def/vehicle/truck/").or_else(|| path.strip_prefix("/def/vehicle/trailer_owned/"))?;
+            rest.strip_suffix("/data.sii").map(String::from)
+        })
+    }
+
+    fn vehicle_info(&self, id: &str, kind: &'static str) -> Option<VehicleInfo> {
+        let u = self.0.unit_by_name(id)?;
+        let f = |k: &str| u.get(k).map(parse_f32).unwrap_or(0.0);
+        let p = self.player();
+        let is = |k: &str| p.and_then(|p| p.get(k)) == Some(id);
+        // where it is stored
+        let garage = self
+            .0
+            .units
+            .iter()
+            .filter(|g| g.class == "garage")
+            .find(|g| g.array("vehicles").contains(&id) || g.array("trailers").contains(&id))
+            .map(|g| city_name(g.name.rsplit('.').next().unwrap_or(&g.name)));
+        // who drives it
+        let driver = if is("my_truck") || is("assigned_truck") || is("my_trailer") || is("assigned_trailer") {
+            Some("You".to_string())
+        } else {
+            let names = driver_names(self.game_tag());
+            self.0.units.iter().filter(|d| d.class == "driver_ai").find(|d| {
+                ["assigned_truck", "adopted_truck", "assigned_trailer", "adopted_trailer"].iter().any(|k| d.get(k) == Some(id))
+            }).map(|d| names.get(&d.name).cloned().unwrap_or_else(|| d.name.clone()))
+        };
+        let name = self.vehicle_key(id).map_or_else(|| if kind == "truck" { "Truck".into() } else { "Trailer".into() }, |k| vehicle_name(&k));
+        let detail = if kind == "trailer" {
+            u.get("trailer_definition")
+                .and_then(|d| self.0.unit_by_name(d))
+                .map(|d| format!("{}, {} axles", body_name(d.get("body_type").unwrap_or("")), d.get("axles").unwrap_or("?")))
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        Some(VehicleInfo {
+            id: id.into(),
+            kind,
+            name,
+            detail,
+            plate: plain_plate(&sii::unquote(u.get("license_plate").unwrap_or(""))),
+            current: is("my_truck") || is("my_trailer"),
+            garage,
+            driver,
+            fuel: u.get("fuel_relative").map(parse_f32),
+            engine: f("engine_wear"),
+            transmission: f("transmission_wear"),
+            cabin: f("cabin_wear"),
+            chassis: if kind == "trailer" { f("trailer_body_wear").max(f("chassis_wear")) } else { f("chassis_wear") },
+            odometer: u.get_i64("odometer").unwrap_or(0),
+        })
+    }
+
+    /// The player's own trucks and trailers (not offers on the used market).
+    pub fn vehicles(&self) -> Vec<VehicleInfo> {
+        let Some(p) = self.player() else { return vec![] };
+        let mut out: Vec<VehicleInfo> = p.array("trucks").iter().filter_map(|id| self.vehicle_info(id, "truck")).collect();
+        if out.is_empty() {
+            out.extend(p.get("my_truck").and_then(|id| self.vehicle_info(id, "truck")));
+        }
+        out.extend(p.array("trailers").iter().filter_map(|id| self.vehicle_info(id, "trailer")));
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_readable() {
+        assert_eq!(vehicle_name("scania.r_2016"), "Scania R 2016");
+        assert_eq!(vehicle_name("man.tgx_2020"), "MAN TGX 2020");
+        assert_eq!(vehicle_name("volvo.fh_2024"), "Volvo FH 2024");
+        assert_eq!(vehicle_name("iveco.hiway"), "Iveco Hi-Way");
+        assert_eq!(vehicle_name("mercedes.actros2014"), "Mercedes-Benz Actros 2014");
+        assert_eq!(vehicle_name("man.tgx_euro6"), "MAN TGX Euro 6");
+        assert_eq!(vehicle_name("krone.dryliner"), "Krone Dryliner");
+        assert_eq!(vehicle_name("kenworth.t680"), "Kenworth T680");
+        assert_eq!(city_name("duisburg"), "Duisburg");
+        assert_eq!(city_name("some_new_city"), "Some New City");
+    }
+
+    #[test]
+    fn driver_name_table_loads() {
+        assert_eq!(driver_names("ETS2").get("driver.0").map(String::as_str), Some("Bronislaw E."));
+    }
+}

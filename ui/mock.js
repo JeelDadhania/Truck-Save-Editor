@@ -1,37 +1,45 @@
 // Sample backend so the UI can be previewed in a normal browser. Not used inside the real app.
 if (!window.__TAURI__) {
+  const wear = (e, t, c, ch) => ({ engine: e, transmission: t, cabin: c, chassis: ch });
   const db = {
     overview: { money: 1250000, xp: 48200, loan_limit: 1500000, total_distance: 84210,
       skills: [["adr", 7], ["long_dist", 4], ["heavy", 3], ["fragile", 5], ["urgent", 2], ["mechanical", 6]] },
     vehicles: [
-      { id: "t1", kind: "truck", plate: "GJ 05 AB 1234", current: true, fuel: 0.42, engine: 0.18, transmission: 0.1, cabin: 0.25, chassis: 0.3, odometer: 123456 },
-      { id: "t2", kind: "truck", plate: "HELLO", current: false, fuel: 0.9, engine: 0.02, transmission: 0.0, cabin: 0.0, chassis: 0.05, odometer: 5120 },
-      { id: "tr1", kind: "trailer", plate: "TR 4412", current: true, fuel: null, engine: 0, transmission: 0, cabin: 0, chassis: 0.22, odometer: 90210 },
+      { id: "t1", kind: "truck", name: "Scania R 2016", detail: "", plate: "DU BU 232", current: false, garage: "Duisburg", driver: null, fuel: 0.99, odometer: 20926, ...wear(0.18, 0.1, 0.25, 0.3) },
+      { id: "t2", kind: "truck", name: "Volvo FH 2024", detail: "", plate: "KS KG 79", current: false, garage: "Berlin", driver: "Adam F.", fuel: 0.72, odometer: 799, ...wear(0.02, 0, 0, 0.05) },
+      { id: "tr1", kind: "trailer", name: "Krone Dryliner", detail: "Dry freighter, 3 axles", plate: "KS TJ 110", current: false, garage: "Duisburg", driver: null, fuel: null, odometer: 1112, ...wear(0, 0, 0, 0.22) },
+      { id: "tr2", kind: "trailer", name: "Krone Coolliner", detail: "Refrigerated, 3 axles", plate: "DU PU 937", current: false, garage: null, driver: null, fuel: null, odometer: 0, ...wear(0, 0, 0, 0) },
     ],
     garages: [
-      { id: "g1", city: "berlin", status: 3, size: "Large" }, { id: "g2", city: "paris", status: 2, size: "Small" },
-      { id: "g3", city: "rome", status: 6, size: "Tiny" }, { id: "g4", city: "madrid", status: 0, size: "Not owned" },
+      { id: "garage.berlin", city: "Berlin", code: "D", hq: false, status: 3, size: "Large", capacity: 5, vehicles: 1, drivers: 1, trailers: 0 },
+      { id: "garage.duisburg", city: "Duisburg", code: "D", hq: true, status: 3, size: "Large", capacity: 5, vehicles: 1, drivers: 0, trailers: 2 },
+      { id: "garage.paris", city: "Paris", code: "F", hq: false, status: 2, size: "Small", capacity: 3, vehicles: 0, drivers: 0, trailers: 0 },
+      { id: "garage.roma", city: "Roma", code: "I", hq: false, status: 6, size: "Tiny", capacity: 1, vehicles: 0, drivers: 0, trailers: 0 },
+      { id: "garage.madrid", city: "Madrid", code: "E", hq: false, status: 0, size: "Not owned", capacity: 0, vehicles: 0, drivers: 0, trailers: 0 },
     ],
     drivers: Array.from({ length: 60 }, (_, i) => ({
-      id: "d" + i, home: ["berlin", "paris", "roma", "madrid", "warszawa", "praha"][i % 6],
+      id: "driver." + i, name: ["Adam F.", "Agnes D.", "Bronislaw E.", "Ian P.", "Cameron S.", "Richard O."][i % 6] + (i > 5 ? " " + i : ""),
+      home: i % 3 ? ["Berlin", "Paris", "Roma", "Madrid"][i % 4] : "", hired: i === 1, truck: i === 1 ? "Volvo FH 2024" : null,
       skills: [["adr", i % 3 ? 0 : 7], ["long_dist", i % 7], ["heavy", i % 5], ["fragile", 0], ["urgent", i % 4], ["mechanical", i % 6]],
     })),
     backups: ["game.sii.backup-1795793000", "game.sii.backup-1795790000"],
   };
-  const names = "Berlin,Paris,Roma,Madrid,Amsterdam,Vienna,Prague,Warsaw,Lisbon,Oslo,Stockholm,Helsinki,Dublin,Brussels,Bern,Athens,Sofia,Budapest,Zagreb,Riga".split(",");
-  db.cities = names.map((n, i) => ({ id: n.toLowerCase(), name: n, country: ["germany", "france", "italy", "spain"][i % 4], game: "ETS2", visited: i % 3 === 0, count: i % 3 === 0 ? 2 : 0 }));
+  const raw = "Berlin:D:germany,Paris:F:france,Roma:I:italy,Madrid:E:spain,Amsterdam:NL:netherlands,Wien:A:austria,Praha:CZ:czech,Warszawa:PL:poland,Lisboa:P:portugal,Oslo:N:norway,Stockholm:S:sweden,Helsinki:FIN:finland,Dublin:IRL:ireland,Bruxelles:B:belgium,Bern:CH:switzerland,Athina:GR:greece,Sofia:BG:bulgaria,Budapest:H:hungary,Zagreb:HR:croatia,Riga:LV:latvia,Aberdeen:GB:uk,Birmingham:GB:uk,Bratislava:SK:slovakia".split(",");
+  db.cities = raw.map((r, i) => { const [name, code, country] = r.split(":"); return { id: name.toLowerCase(), name, code, country, game: "ETS2", visited: i % 3 === 0, count: i % 3 === 0 ? 2 + i : 0 }; });
   const size = { 0: "Not owned", 6: "Tiny", 2: "Small", 3: "Large" };
+  const cap = { 0: 0, 6: 1, 2: 3, 3: 5 };
   const folders = [];
   const handlers = {
     get_folders: () => structuredClone(folders),
     add_folder: ({ path, game }) => { folders.push({ path, game }); },
     remove_folder: ({ path }) => { folders.splice(folders.findIndex((f) => f.path === path), 1); },
-    scan_profiles: () => [...folders.map((f, i) => ({ game: f.game, name: "Backup Profile " + (i + 1), path: f.path, steam: false, custom: true, saves: [{ dir: "s1", name: "autosave", modified: Date.now() / 1000 - 600 }] })), { game: "ETS2", name: "Sample Driver", path: "x", steam: true, custom: false, saves: [{ dir: "s1", name: "quicksave", modified: Date.now() / 1000 - 7200 }, { dir: "s2", name: "autosave", modified: Date.now() / 1000 - 90000 }] }],
+    scan_profiles: () => [...folders.map((f, i) => ({ game: f.game, name: "Backup Profile " + (i + 1), path: f.path, steam: false, custom: true, saves: [{ dir: "s1", name: "autosave", modified: Date.now() / 1000 - 600 }] })),
+      { game: "ETS2", name: "Sample Driver", path: "x", steam: true, custom: false, saves: [{ dir: "s1", name: "quicksave", modified: Date.now() / 1000 - 7200 }, { dir: "s2", name: "autosave", modified: Date.now() / 1000 - 90000 }] }],
     load_save: () => structuredClone({ overview: db.overview, vehicles: db.vehicles, garages: db.garages, drivers: db.drivers }),
-    get_cities: () => structuredClone(db.cities),
+    get_cities: () => structuredClone(db.cities).sort((a, b) => a.name.localeCompare(b.name)),
     profile_info: () => ({ name: "Sample Driver", company: "Sample Logistics", creation_time: 1700000000 }),
     rename_profile: () => "x", clone_profile: () => "x", set_company: () => null,
-    fix_save_format: () => 'config.cfg',
+    fix_save_format: () => "config.cfg",
     list_backups: () => db.backups,
     restore_backup: () => null,
     apply_edits: ({ actions }) => {
@@ -41,19 +49,21 @@ if (!window.__TAURI__) {
         else if (a.do === "set_xp") db.overview.xp = a.value;
         else if (a.do === "set_loan_limit") db.overview.loan_limit = a.value;
         else if (a.do === "set_skill") db.overview.skills.find((s) => s[0] === a.key)[1] = a.value;
-        else if (a.do === "repair_all") db.vehicles.forEach((x) => Object.assign(x, { engine: 0, transmission: 0, cabin: 0, chassis: 0 }));
-        else if (a.do === "repair" && v) Object.assign(v, { engine: 0, transmission: 0, cabin: 0, chassis: 0 });
+        else if (a.do === "repair_all") db.vehicles.forEach((x) => Object.assign(x, wear(0, 0, 0, 0)));
+        else if (a.do === "repair" && v) Object.assign(v, wear(0, 0, 0, 0));
         else if (a.do === "refuel" && v) v.fuel = 1;
         else if (a.do === "set_plate" && v) v.plate = a.text;
         else if (a.do === "set_visited") db.cities.filter((c) => a.ids.includes(c.id)).forEach((c) => (c.visited = a.visited));
-        else if (a.do === "set_visited_all") db.cities.forEach((c) => (c.visited = a.visited));
-        else if (a.do === "upgrade_garage") { const g = db.garages.find((x) => x.id === a.id); g.status = a.status; g.size = size[a.status]; }
-        else if (a.do === "max_all_drivers") db.drivers.forEach((d) => d.skills.forEach((k) => (k[1] = k[0] === "adr" ? 63 : 6)));
+        else if (a.do === "set_garage_size") {
+          const g = db.garages.find((x) => x.id === a.id);
+          if (a.status === 0 && g.hq) throw new Error(g.city + " is your headquarters and cannot be sold");
+          Object.assign(g, { status: a.status, size: size[a.status], capacity: cap[a.status] });
+        } else if (a.do === "max_all_drivers") db.drivers.forEach((d) => d.skills.forEach((k) => (k[1] = k[0] === "adr" ? 63 : 6)));
         else if (a.do === "set_driver_skill") db.drivers.find((x) => x.id === a.id).skills.find((s) => s[0] === a.key)[1] = a.value;
       }
       db.backups.unshift("game.sii.backup-" + Date.now());
       return handlers.load_save();
     },
   };
-  window.__TAURI__ = { dialog: { open: async () => 'Z:/Backups/ETS2 profiles' }, core: { invoke: async (cmd, args) => handlers[cmd](args) }, mock: true };
+  window.__TAURI__ = { dialog: { open: async () => "Z:/Backups/ETS2 profiles" }, core: { invoke: async (cmd, args) => handlers[cmd](args) }, mock: true };
 }

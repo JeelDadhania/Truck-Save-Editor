@@ -98,3 +98,23 @@ nav#tabs { overflow-x: auto; scrollbar-width: none; }
 .phead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 #panel { overflow-x: auto; }
 .row button { white-space: nowrap; }
+
+/* clearer lists */
+.explain { color: var(--dim); max-width: 760px; margin: 0 0 16px; }
+.seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+.segb { background: none; color: var(--dim); padding: 6px 14px; border-radius: 8px; font-weight: 500; font-size: 13px; white-space: nowrap; }
+.segb:hover { color: var(--text); filter: none; }
+.segb.on { background: var(--card); color: var(--accent); }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .03em; padding: 1px 7px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); color: var(--dim); margin-left: 8px; vertical-align: middle; }
+td > .badge:first-child { margin-left: 0; }
+.badge.hq { color: #1a1100; background: var(--accent); border-color: var(--accent); }
+.badge.truck { color: #8fd3ff; } .badge.trailer { color: #c5b0ff; }
+td.right { text-align: right; }
+tr.changed td { background: rgba(255, 159, 28, .08); }
+.block { display: block; }
+.vname { font-size: 16px; }
+.facts { display: grid; gap: 4px; }
+.fact { display: flex; justify-content: space-between; font-size: 13px; color: var(--dim); }
+.fact b { color: var(--text); font-weight: 600; }
+.fact b.dim { color: var(--dim); font-weight: 400; }
+.row { flex-wrap: wrap; }

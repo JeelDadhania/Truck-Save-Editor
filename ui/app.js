@@ -40,17 +40,24 @@ function toast(msg, err) {
   toast.t = setTimeout(() => (t.className = ""), 4000);
 }
 
+function refreshApply() {
+  const b = $("apply");
+  const n = [...pending.values()].flat().reduce((sum, a) => sum + (a.ids ? a.ids.length : 1), 0);
+  b.disabled = !pending.size;
+  b.textContent = n ? `Save ${n} change${n > 1 ? "s" : ""}` : "No changes";
+}
 function queue(key, action) {
   pending.set(key, action);
-  const b = $("apply");
-  b.disabled = false;
-  b.textContent = `Save ${pending.size} change${pending.size > 1 ? "s" : ""}`;
+  refreshApply();
+}
+function unqueue(key) {
+  pending.delete(key);
+  refreshApply();
 }
 function clearPending() {
   pending.clear();
-  const b = $("apply");
-  b.disabled = true;
-  b.textContent = "No changes";
+  cityEdits.clear();
+  refreshApply();
 }
 
 function show(which) {
@@ -196,6 +203,13 @@ function profileTab() {
   );
 }
 
+// ---- shared bits ----
+function seg(items, value, onpick) {
+  return h("div", { class: "seg" }, items.map(([k, label]) => h("button", { class: "segb" + (k === value ? " on" : ""), onclick: () => onpick(k) }, label)));
+}
+const badge = (text, cls) => h("span", { class: "badge " + (cls || "") }, text);
+const note = (text) => h("p", { class: "explain" }, text);
+
 // ---- Trucks ----
 const pct = (v) => Math.round(v * 100);
 function bar(label, v, good) {
@@ -204,118 +218,174 @@ function bar(label, v, good) {
   return h("div", { class: "bar" }, h("span", {}, label), h("i", {}, h("u", { class: tone, style: `width:${Math.min(100, p)}%` })), h("b", {}, p + "%"));
 }
 
+let vehView = "all", vehSort = "name";
+const wearOf = (v) => Math.max(v.engine, v.transmission, v.cabin, v.chassis);
+
 function trucksTab() {
-  const v = cur.data.vehicles;
-  if (!v.length) return h("p", { class: "dim" }, "No vehicles found in this save.");
+  const all = cur.data.vehicles;
+  if (!all.length) return h("p", { class: "dim" }, "No trucks or trailers found in this save.");
+  const sorts = { name: (a, b) => a.name.localeCompare(b.name), wear: (a, b) => wearOf(b) - wearOf(a), odometer: (a, b) => b.odometer - a.odometer };
+  const list = all.filter((v) => vehView === "all" || v.kind === vehView).sort(sorts[vehSort]);
+  const count = (k) => all.filter((v) => k === "all" || v.kind === k).length;
+  const sortSel = h("select", { onchange: () => { vehSort = sortSel.value; render(); } },
+    [["name", "Sort: name"], ["wear", "Sort: most worn"], ["odometer", "Sort: most driven"]].map(([k, l]) => h("option", { value: k, selected: k === vehSort }, l)));
   return h("div", {},
+    note("Your company's trucks and trailers. Each shows its model, where it is stored and who drives it."),
     h("div", { class: "row" },
-      h("button", { onclick: () => { queue("repair_all", { do: "repair_all" }); toast("Repair everything queued"); } }, "Repair everything"),
-      h("span", { class: "dim" }, `${v.length} vehicles`)
-    ),
-    h("div", { class: "cards wide" }, v.map(vehicleCard))
-  );
+      seg([["all", `All (${count("all")})`], ["truck", `Trucks (${count("truck")})`], ["trailer", `Trailers (${count("trailer")})`]], vehView, (k) => { vehView = k; render(); }),
+      sortSel,
+      h("button", { onclick: () => { queue("repair_all", { do: "repair_all" }); toast("Repair everything queued"); } }, "Repair everything")),
+    h("div", { class: "cards wide" }, list.map(vehicleCard)));
 }
 
 function vehicleCard(x) {
   const plate = h("input", { value: x.plate, maxLength: 12, oninput: () => queue("plate:" + x.id, { do: "set_plate", id: x.id, text: plate.value }) });
+  const fact = (k, v, dim) => h("div", { class: "fact" }, h("span", {}, k), h("b", { class: dim ? "dim" : "" }, v));
   return h("div", { class: "card veh" },
-    h("div", { class: "vhead" }, h("b", {}, x.kind === "truck" ? "Truck" : "Trailer"), x.current && h("span", { class: "tag" }, "current")),
-    h("small", {}, fmt(x.odometer) + " km"),
+    h("div", { class: "vhead" },
+      h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail)),
+      badge(x.kind === "truck" ? "Truck" : "Trailer", x.kind)),
+    h("div", { class: "facts" },
+      fact("Stored in", x.garage ? x.garage + " garage" : "Not in a garage", !x.garage),
+      fact("Driver", x.driver || "Nobody", !x.driver),
+      fact("Driven", fmt(x.odometer) + " km")),
     x.kind === "truck" && [bar("Engine wear", x.engine), bar("Transmission", x.transmission), bar("Cabin", x.cabin)],
-    bar("Chassis wear", x.chassis),
+    bar(x.kind === "truck" ? "Chassis wear" : "Body wear", x.chassis),
     x.fuel != null && bar("Fuel", x.fuel, true),
     field("License plate", plate),
-    h("div", { class: "row" },
+    h("div", { class: "row tight" },
       h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); toast("Repair queued"); } }, "Repair"),
-      x.fuel != null && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); toast("Refuel queued"); } }, "Fill tank")
-    )
-  );
+      x.fuel != null && h("button", { class: "ghost", onclick: () => { queue("refuel:" + x.id, { do: "refuel", id: x.id }); toast("Refuel queued"); } }, "Fill tank")));
 }
 
 // ---- Cities ----
-let cityFilter = "";
+let cityView = "visited", cityFilter = "";
+const cityEdits = new Map(); // city id -> wanted visited state (only differences from the save)
+
+function syncCityEdits() {
+  const yes = [], no = [];
+  for (const [id, v] of cityEdits) (v ? yes : no).push(id);
+  const actions = [];
+  if (yes.length) actions.push({ do: "set_visited", ids: yes, visited: true });
+  if (no.length) actions.push({ do: "set_visited", ids: no, visited: false });
+  if (actions.length) queue("cities", actions); else unqueue("cities");
+}
+
 async function citiesTab() {
   const list = await invoke("get_cities", { dir: cur.dir, game: cur.game });
-  const state = (c) => {
-    if (pending.has("cities_all")) return pending.get("cities_all").visited;
-    const q = pending.get("city:" + c.id);
-    return q ? q.visited : c.visited;
-  };
-  const count = h("b", {}, "");
+  const eff = (c) => (cityEdits.has(c.id) ? cityEdits.get(c.id) : c.visited);
+  const setVisit = (c, v) => { if (v === c.visited) cityEdits.delete(c.id); else cityEdits.set(c.id, v); };
   const body = h("tbody", {});
-  const draw = () => {
+  const info = h("span", { class: "dim" });
+  const segBox = h("div", {});
+  const shown = () => {
     const f = cityFilter.toLowerCase();
-    const shown = list.filter((c) => !f || c.name.toLowerCase().includes(f) || c.country.includes(f));
-    count.textContent = `${list.filter(state).length} of ${list.length} visited`;
-    body.replaceChildren(...shown.slice(0, 300).map((c) => h("tr", {},
-      h("td", {}, h("input", { type: "checkbox", checked: state(c), class: "chk", onchange: (e) => queue("city:" + c.id, { do: "set_visited", ids: [c.id], visited: e.target.checked }) || (count.textContent = `${list.filter(state).length} of ${list.length} visited`) })),
-      h("td", { class: "name" }, c.name), h("td", { class: "dim" }, c.country.replace(/_/g, " ")))));
-    if (shown.length > 300) body.append(h("tr", {}, h("td"), h("td", { class: "dim" }, `…and ${shown.length - 300} more, refine the search`)));
+    return list.filter((c) => (cityView === "all" || (cityView === "visited") === c.visited)
+      && (!f || c.name.toLowerCase().includes(f) || c.country.toLowerCase().includes(f) || c.code.toLowerCase() === f));
   };
-  const all = (v) => () => {
-    for (const k of [...pending.keys()]) if (k.startsWith("city:")) pending.delete(k);
-    queue("cities_all", { do: "set_visited_all", game: cur.game, visited: v });
-    draw();
+  const draw = () => {
+    const rows = shown();
+    const nv = list.filter(eff).length;
+    info.textContent = `${nv} visited of ${list.length} cities`;
+    segBox.replaceChildren(seg([["visited", `Visited (${list.filter((c) => c.visited).length})`], ["new", `Not visited (${list.filter((c) => !c.visited).length})`], ["all", `All (${list.length})`]], cityView, (k) => { cityView = k; draw(); }));
+    body.replaceChildren(...rows.slice(0, 250).map((c) => h("tr", {},
+      h("td", {}, h("input", { type: "checkbox", class: "chk", checked: eff(c), onchange: (e) => { setVisit(c, e.target.checked); syncCityEdits(); draw(); } })),
+      h("td", { class: "name" }, c.name),
+      h("td", {}, c.code && badge(c.code)),
+      h("td", { class: "dim" }, c.country),
+      h("td", { class: "dim right" }, c.count > 1 ? "×" + c.count : ""))));
+    if (rows.length > 250) body.append(h("tr", {}, h("td"), h("td", { class: "dim", colSpan: 4 }, `…and ${rows.length - 250} more. Use the search to narrow it down.`)));
+    if (!rows.length) body.append(h("tr", {}, h("td"), h("td", { class: "dim", colSpan: 4 }, "No cities match.")));
   };
-  const search = h("input", { type: "search", placeholder: "Search city or country", class: "search", value: cityFilter, oninput: () => { cityFilter = search.value; draw(); } });
+  const all = (v) => () => { shown().forEach((c) => setVisit(c, v)); syncCityEdits(); draw(); toast(v ? `Marked ${shown().length} cities as visited` : `Marked ${shown().length} cities as not visited`); };
+  const search = h("input", { type: "search", class: "search", placeholder: "Search city, country or code (D, GB…)", value: cityFilter, oninput: () => { cityFilter = search.value; draw(); } });
   draw();
   return h("div", {},
-    h("div", { class: "row" }, search, h("button", { onclick: all(true) }, "Visit all"), h("button", { class: "ghost", onclick: all(false) }, "Clear all"), count),
+    note("A ticked city counts as visited, which unlocks it on your map. The tool lists every city of the game, not only the ones you have been to."),
+    h("div", { class: "row" }, segBox, search),
+    h("div", { class: "row" }, h("button", { onclick: all(true) }, "Visit all shown"), h("button", { class: "ghost", onclick: all(false) }, "Unvisit all shown"), info),
     h("table", {}, body));
 }
 
-// ---- Garages / Drivers / Backups ----
+// ---- Garages ----
+const GARAGE_SIZES = [[0, "Not owned"], [6, "Tiny"], [2, "Small"], [3, "Large"]];
+let grgView = "owned", grgFilter = "";
+
 function garagesTab() {
   const g = cur.data.garages;
-  const rows = g.map((x) => {
-    const bigger = SIZES.filter(([, , cap]) => cap > (CAP[x.status] ?? 0));
-    const sel = h("select", { onchange: () => sel.value && queue("garage:" + x.id, { do: "upgrade_garage", id: x.id, status: +sel.value }) },
-      h("option", { value: "" }, bigger.length ? "Upgrade to…" : "Max size"),
-      bigger.map(([s, n]) => h("option", { value: s }, n)));
-    sel.disabled = !bigger.length;
-    return h("tr", {}, h("td", {}, x.city), h("td", {}, x.size), h("td", {}, sel));
-  });
+  const status = (x) => (pending.has("garage:" + x.id) ? pending.get("garage:" + x.id).status : x.status);
+  const body = h("tbody", {});
+  const segBox = h("div", {});
+  const draw = () => {
+    const f = grgFilter.toLowerCase();
+    const rows = g.filter((x) => (grgView === "all" || (grgView === "owned") === (x.status !== 0)) && (!f || x.city.toLowerCase().includes(f) || x.code.toLowerCase() === f));
+    segBox.replaceChildren(seg([["owned", `Owned (${g.filter((x) => x.status).length})`], ["not", `Not owned (${g.filter((x) => !x.status).length})`], ["all", `All (${g.length})`]], grgView, (k) => { grgView = k; draw(); }));
+    body.replaceChildren(...rows.map((x) => {
+      const sel = h("select", { onchange: () => { const s = +sel.value; if (s === x.status) unqueue("garage:" + x.id); else queue("garage:" + x.id, { do: "set_garage_size", id: x.id, status: s }); draw(); } },
+        GARAGE_SIZES.map(([s, n]) => h("option", { value: s, selected: s === status(x) }, n)));
+      const changed = status(x) !== x.status;
+      return h("tr", { class: changed ? "changed" : "" },
+        h("td", { class: "name" }, x.city, x.hq && badge("HQ", "hq")),
+        h("td", {}, x.code && badge(x.code)),
+        h("td", { class: "dim" }, x.status ? `Trucks ${x.vehicles}/${x.capacity} · Drivers ${x.drivers}/${x.capacity} · Trailers ${x.trailers}` : "—"),
+        h("td", {}, sel));
+    }));
+    if (!rows.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 4 }, "No garages match.")));
+  };
+  const queueAll = (pick, to, msg) => () => { g.filter(pick).forEach((x) => queue("garage:" + x.id, { do: "set_garage_size", id: x.id, status: to })); toast(msg); draw(); };
+  const search = h("input", { type: "search", class: "search", placeholder: "Search city or code", value: grgFilter, oninput: () => { grgFilter = search.value; draw(); } });
+  draw();
   return h("div", {},
-    h("div", { class: "row" }, h("button", {
-      onclick: () => { g.filter((x) => x.status !== 3).forEach((x) => queue("garage:" + x.id, { do: "upgrade_garage", id: x.id, status: 3 })); toast("All garages set to Large"); },
-    }, "Upgrade all to Large"), h("span", { class: "dim" }, "Garages can only be made bigger.")),
-    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "City"), h("th", {}, "Size"), h("th", {}, "Change"))), h("tbody", {}, rows))
-  );
+    note("Pick a size to buy, upgrade, downgrade or sell a garage. Making one smaller or selling it only works while the slots that would disappear are empty. The HQ cannot be sold."),
+    h("div", { class: "row" }, segBox, search),
+    h("div", { class: "row" },
+      h("button", { onclick: queueAll((x) => !x.status, 3, "Buying every garage as Large") }, "Buy all missing (Large)"),
+      h("button", { class: "ghost", onclick: queueAll((x) => x.status && x.capacity < 5, 3, "Upgrading every garage to Large") }, "Upgrade all to Large")),
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "City"), h("th", {}, ""), h("th", {}, "Contents"), h("th", {}, "Size"))), body));
 }
 
-let drvPage = 0, drvFilter = "";
+// ---- Drivers ----
+let drvPage = 0, drvFilter = "", drvView = null;
 function driversTab() {
   const d = cur.data.drivers;
-  if (!d.length) return h("p", { class: "dim" }, "You have no hired drivers.");
+  const hired = d.filter((x) => x.hired).length;
+  if (drvView === null) drvView = hired ? "hired" : "pool";
   const PER = 20;
   const body = h("tbody", {});
   const pager = h("span", { class: "dim" });
-  const levels = (val, isAdr) => (isAdr ? [...val.toString(2)].filter((c) => c === "1").length : Math.min(6, val));
+  const segBox = h("div", {});
+  const level = (val, isAdr) => (isAdr ? [...val.toString(2)].filter((c) => c === "1").length : Math.min(6, val));
   const draw = () => {
     const f = drvFilter.toLowerCase();
-    const list = d.filter((x) => !f || x.home.includes(f));
+    const list = d.filter((x) => (drvView === "all" || (drvView === "hired") === x.hired) && (!f || x.name.toLowerCase().includes(f) || x.home.toLowerCase().includes(f)));
     const pages = Math.max(1, Math.ceil(list.length / PER));
     drvPage = Math.min(drvPage, pages - 1);
     pager.textContent = `${list.length} drivers · page ${drvPage + 1} of ${pages}`;
+    segBox.replaceChildren(seg([["hired", `Hired (${hired})`], ["pool", `Can be hired (${d.length - hired})`], ["all", `All (${d.length})`]], drvView, (k) => { drvView = k; drvPage = 0; draw(); }));
     body.replaceChildren(...list.slice(drvPage * PER, drvPage * PER + PER).map((x) => h("tr", {},
-      h("td", { class: "name" }, x.home || "-"),
+      h("td", { class: "name" }, x.name, x.hired && badge("Hired", "hq")),
+      h("td", { class: "dim" }, x.home || "—"),
+      h("td", { class: "dim" }, x.truck || "—"),
       ...x.skills.map(([key, val]) => {
         const isAdr = key === "adr";
-        const queued = pending.get(`drv:${x.id}:${key}`);
-        const cur = queued ? (isAdr ? [...queued.value.toString(2)].filter((c) => c === "1").length : queued.value) : levels(val, isAdr);
+        const q = pending.get(`drv:${x.id}:${key}`);
+        const shownLevel = q ? level(q.value, isAdr) : level(val, isAdr);
         const sel = h("select", { onchange: () => queue(`drv:${x.id}:${key}`, { do: "set_driver_skill", id: x.id, key, value: isAdr ? (1 << +sel.value) - 1 : +sel.value }) },
-          [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === cur }, n)));
+          [0, 1, 2, 3, 4, 5, 6].map((n) => h("option", { value: n, selected: n === shownLevel }, n)));
         return h("td", {}, sel);
       }))));
+    if (!list.length) body.append(h("tr", {}, h("td", { class: "dim", colSpan: 9 }, hired || drvView !== "hired" ? "No drivers match." : "You have not hired any drivers yet.")));
   };
-  const search = h("input", { type: "search", class: "search", placeholder: "Search by home city", value: drvFilter, oninput: () => { drvFilter = search.value; drvPage = 0; draw(); } });
+  const search = h("input", { type: "search", class: "search", placeholder: "Search name or home city", value: drvFilter, oninput: () => { drvFilter = search.value; drvPage = 0; draw(); } });
   const step = (n) => () => { drvPage = Math.max(0, drvPage + n); draw(); };
   draw();
   return h("div", {},
-    h("div", { class: "row" }, search,
+    note("Besides you, the game keeps a pool of drivers that can be hired. You can change the skills of hired drivers and of drivers in the pool. Your own skills are on the Profile tab."),
+    h("div", { class: "row" }, segBox, search),
+    h("div", { class: "row" },
       h("button", { onclick: () => { queue("drivers_max", { do: "max_all_drivers" }); toast("All drivers set to max skills"); } }, "Max all drivers"),
       h("button", { class: "ghost", onclick: step(-1) }, "‹"), h("button", { class: "ghost", onclick: step(1) }, "›"), pager),
-    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Home"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])))), body));
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Home"), h("th", {}, "Truck"), ...Object.values(SKILLS).map((n) => h("th", { title: n }, n.split(" ")[0])))), body));
 }
 
 async function backupsTab() {
@@ -339,7 +409,7 @@ async function backupsTab() {
 $("apply").onclick = async () => {
   if (!cur || !pending.size) return;
   try {
-    cur.data = await invoke("apply_edits", { dir: cur.dir, actions: [...pending.values()] });
+    cur.data = await invoke("apply_edits", { dir: cur.dir, actions: [...pending.values()].flat() });
     clearPending();
     toast("Saved. A backup was kept next to the save.");
     render();

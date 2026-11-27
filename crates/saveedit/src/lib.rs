@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use sii::{Sii, Unit};
 
 pub mod profile;
+mod views;
+pub use views::*;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -52,7 +54,7 @@ pub fn fmt_f32(v: f32) -> String {
 }
 
 /// Plate text without its country suffix and formatting tags (`<img ...>` etc become a space).
-fn plain_plate(raw: &str) -> String {
+pub(crate) fn plain_plate(raw: &str) -> String {
     let text = raw.rsplit_once('|').map_or(raw, |x| x.0);
     let (mut out, mut in_tag) = (String::new(), false);
     for c in text.chars() {
@@ -82,7 +84,7 @@ pub fn set_array(u: &mut Unit, key: &str, vals: &[String]) {
     u.props.splice(at..at, new);
 }
 
-fn array_owned(u: &Unit, key: &str) -> Vec<String> {
+pub(crate) fn array_owned(u: &Unit, key: &str) -> Vec<String> {
     u.array(key).into_iter().map(String::from).collect()
 }
 
@@ -90,134 +92,7 @@ fn is_wear_key(k: &str) -> bool {
     k == "wear" || k.ends_with("_wear") || k.starts_with("wheels_wear[") || k == "cargo_damage"
 }
 
-// ---------- cities ----------
-
-#[derive(Debug, Serialize, Clone)]
-pub struct CityInfo {
-    pub id: String,
-    pub name: String,
-    pub country: String,
-    pub game: String,
-    pub visited: bool,
-    pub count: i64,
-}
-
-/// (id, display name, country, game) from the bundled list; game is ETS2, ATS or MOD.
-fn city_db() -> &'static Vec<[&'static str; 4]> {
-    static DB: std::sync::OnceLock<Vec<[&'static str; 4]>> = std::sync::OnceLock::new();
-    DB.get_or_init(|| {
-        include_str!("../data/cities.csv")
-            .lines()
-            .filter_map(|l| {
-                let mut p = l.split(';');
-                Some([p.next()?, p.next()?, p.next()?, p.next()?])
-            })
-            .collect()
-    })
-}
-
-impl Save {
-    /// Every known city of `game` ("ETS2" / "ATS"), plus any unknown city the save already lists.
-    pub fn cities(&self, game: &str) -> Vec<CityInfo> {
-        let eco = match self.economy() {
-            Ok(e) => e,
-            Err(_) => return vec![],
-        };
-        let ids = eco.array("visited_cities");
-        let counts = eco.array("visited_cities_count");
-        let mut seen: Vec<&str> = vec![];
-        let mut out: Vec<CityInfo> = city_db()
-            .iter()
-            .filter(|c| c[3] == game)
-            .map(|c| {
-                seen.push(c[0]);
-                let at = ids.iter().position(|i| *i == c[0]);
-                CityInfo {
-                    id: c[0].into(),
-                    name: c[1].into(),
-                    country: c[2].into(),
-                    game: c[3].into(),
-                    visited: at.is_some(),
-                    count: at.and_then(|i| counts.get(i)).and_then(|v| v.parse().ok()).unwrap_or(0),
-                }
-            })
-            .collect();
-        for (i, id) in ids.iter().enumerate() {
-            if !seen.contains(id) && !city_db().iter().any(|c| c[0] == *id) {
-                out.push(CityInfo {
-                    id: id.to_string(),
-                    name: id.replace('_', " "),
-                    country: String::new(),
-                    game: "MOD".into(),
-                    visited: true,
-                    count: counts.get(i).and_then(|v| v.parse().ok()).unwrap_or(0),
-                });
-            }
-        }
-        out
-    }
-
-    /// Mark cities visited or not. Keeps the id and count arrays in step.
-    pub fn set_visited(&mut self, ids: &[String], visited: bool) -> Result<()> {
-        let eco = self.economy_mut()?;
-        let mut cities = array_owned(eco, "visited_cities");
-        let mut counts = array_owned(eco, "visited_cities_count");
-        counts.resize(cities.len(), "1".into());
-        for id in ids {
-            let at = cities.iter().position(|c| c == id);
-            match (at, visited) {
-                (None, true) => {
-                    cities.push(id.clone());
-                    counts.push("1".into());
-                }
-                (Some(i), false) => {
-                    cities.remove(i);
-                    counts.remove(i);
-                }
-                _ => {}
-            }
-        }
-        set_array(eco, "visited_cities", &cities);
-        set_array(eco, "visited_cities_count", &counts);
-        Ok(())
-    }
-
-    pub fn set_visited_all(&mut self, game: &str, visited: bool) -> Result<()> {
-        let ids: Vec<String> = city_db().iter().filter(|c| c[3] == game).map(|c| c[0].to_string()).collect();
-        self.set_visited(&ids, visited)
-    }
-}
-
 // ---------- model ----------
-
-#[derive(Debug, Serialize, Clone)]
-pub struct VehicleInfo {
-    pub id: String,
-    pub kind: &'static str, // "truck" | "trailer"
-    pub plate: String,
-    pub current: bool,
-    pub fuel: Option<f32>,
-    pub engine: f32,
-    pub transmission: f32,
-    pub cabin: f32,
-    pub chassis: f32,
-    pub odometer: i64,
-}
-
-#[derive(Debug, Serialize, Clone)]
-pub struct GarageInfo {
-    pub id: String,
-    pub city: String,
-    pub status: i64,
-    pub size: &'static str,
-}
-
-#[derive(Debug, Serialize, Clone)]
-pub struct DriverInfo {
-    pub id: String,
-    pub home: String,
-    pub skills: Vec<(String, i64)>,
-}
 
 #[derive(Debug, Serialize, Clone)]
 pub struct Overview {
@@ -292,43 +167,15 @@ impl Save {
 
     // ----- vehicles -----
 
-    fn vehicle_info(&self, id: &str, kind: &'static str) -> Option<VehicleInfo> {
-        let u = self.0.unit_by_name(id)?;
-        let f = |k: &str| u.get(k).map(parse_f32).unwrap_or(0.0);
-        let p = self.player();
-        let cur = |k: &str| p.and_then(|p| p.get(k)) == Some(id);
-        Some(VehicleInfo {
-            id: id.into(),
-            kind,
-            plate: plain_plate(&sii::unquote(u.get("license_plate").unwrap_or(""))),
-            current: cur("my_truck") || cur("my_trailer"),
-            fuel: u.get("fuel_relative").map(parse_f32),
-            engine: f("engine_wear"),
-            transmission: f("transmission_wear"),
-            cabin: f("cabin_wear"),
-            chassis: f("chassis_wear"),
-            odometer: u.get_i64("odometer").unwrap_or(0),
-        })
-    }
-
-    /// The player's own trucks and trailers (not AI drivers' vehicles).
-    pub fn vehicles(&self) -> Vec<VehicleInfo> {
-        let Some(p) = self.player() else { return vec![] };
-        let mut out: Vec<VehicleInfo> = p.array("trucks").iter().filter_map(|id| self.vehicle_info(id, "truck")).collect();
-        if out.is_empty() {
-            out.extend(p.get("my_truck").and_then(|id| self.vehicle_info(id, "truck")));
-        }
-        out.extend(p.array("trailers").iter().filter_map(|id| self.vehicle_info(id, "trailer")));
-        out
-    }
-
     /// Reset wear/damage of one vehicle and the parts attached to it.
     pub fn repair(&mut self, id: &str) -> Result<()> {
         let parts = array_owned(self.0.unit_by_name(id).ok_or("vehicle not found")?, "accessories");
         for name in std::iter::once(id.to_string()).chain(parts) {
             if let Ok(u) = self.named_mut(&name) {
+                // an array's own line holds its length, not a wear value
+                let arrays: Vec<String> = u.props.iter().filter_map(|(k, _)| k.split_once('[').map(|x| x.0.to_string())).collect();
                 for (k, v) in u.props.iter_mut() {
-                    if is_wear_key(k) {
+                    if is_wear_key(k) && !arrays.contains(k) {
                         *v = "0".into();
                     }
                 }
@@ -372,57 +219,6 @@ impl Save {
         }
     }
 
-    // ----- garages -----
-
-    pub fn garages(&self) -> Vec<GarageInfo> {
-        let Ok(eco) = self.economy() else { return vec![] };
-        eco.array("garages")
-            .iter()
-            .filter_map(|id| {
-                let g = self.0.unit_by_name(id)?;
-                let status = g.get_i64("status").unwrap_or(0);
-                Some(GarageInfo {
-                    id: id.to_string(),
-                    city: g.name.rsplit('.').next().unwrap_or(&g.name).to_string(),
-                    status,
-                    size: garage_size(status),
-                })
-            })
-            .collect()
-    }
-
-    /// Upgrade only (a smaller garage could orphan vehicles): 2 small, 3 large, 6 tiny.
-    pub fn upgrade_garage(&mut self, id: &str, status: i64) -> Result<()> {
-        let cap = garage_capacity(status).ok_or("unknown garage size")?;
-        let g = self.named_mut(id)?;
-        if cap <= garage_capacity(g.get_i64("status").unwrap_or(0)).unwrap_or(0) {
-            return Err("garage is already that size or bigger".into());
-        }
-        // slots are padded with null; the trailers list is not slot-based
-        for key in ["vehicles", "drivers"] {
-            let mut a = array_owned(g, key);
-            a.resize(cap, "null".into());
-            set_array(g, key, &a);
-        }
-        g.set("status", status);
-        Ok(())
-    }
-
-    // ----- drivers -----
-
-    pub fn drivers(&self) -> Vec<DriverInfo> {
-        self.0
-            .units
-            .iter()
-            .filter(|u| u.class == "driver_ai")
-            .map(|u| DriverInfo {
-                id: u.name.clone(),
-                home: u.get("hometown").unwrap_or("").replace('_', " "),
-                skills: SKILLS.iter().map(|k| (k.to_string(), u.get_i64(k).unwrap_or(0))).collect(),
-            })
-            .collect()
-    }
-
     pub fn set_driver_skill(&mut self, id: &str, key: &str, v: i64) -> Result<()> {
         if !SKILLS.contains(&key) {
             return Err(format!("unknown skill {key}"));
@@ -446,7 +242,7 @@ pub enum Action {
     Repair { id: String },
     Refuel { id: String },
     SetPlate { id: String, text: String },
-    UpgradeGarage { id: String, status: i64 },
+    SetGarageSize { id: String, status: i64 },
     SetDriverSkill { id: String, key: String, value: i64 },
     MaxAllDrivers,
     SetVisited { ids: Vec<String>, visited: bool },
@@ -464,7 +260,7 @@ impl Save {
             Action::Repair { id } => self.repair(id),
             Action::Refuel { id } => self.refuel(id),
             Action::SetPlate { id, text } => self.set_plate(id, text),
-            Action::UpgradeGarage { id, status } => self.upgrade_garage(id, *status),
+            Action::SetGarageSize { id, status } => self.set_garage_size(id, *status),
             Action::SetDriverSkill { id, key, value } => self.set_driver_skill(id, key, *value),
             Action::MaxAllDrivers => Ok(self.max_all_drivers()),
             Action::SetVisited { ids, visited } => self.set_visited(ids, *visited),
@@ -473,7 +269,7 @@ impl Save {
     }
 }
 
-fn garage_capacity(status: i64) -> Option<usize> {
+pub(crate) fn garage_capacity(status: i64) -> Option<usize> {
     match status {
         0 => Some(0),
         6 => Some(1),
@@ -483,7 +279,7 @@ fn garage_capacity(status: i64) -> Option<usize> {
     }
 }
 
-fn garage_size(status: i64) -> &'static str {
+pub(crate) fn garage_size(status: i64) -> &'static str {
     match status {
         0 => "Not owned",
         6 => "Tiny",
@@ -614,15 +410,45 @@ driver_ai : _nameless.d1 {
     #[test]
     fn garages_upgrade() {
         let mut s = save();
-        s.upgrade_garage("garage.berlin", 3).unwrap();
-        s.upgrade_garage("garage.paris", 3).unwrap();
-        assert!(s.upgrade_garage("garage.paris", 2).is_err());
+        s.set_garage_size("garage.berlin", 3).unwrap();
+        s.set_garage_size("garage.paris", 3).unwrap();
         let g = s.0.unit_by_name("garage.paris").unwrap();
         assert_eq!(g.array("vehicles").len(), 5);
         assert_eq!(g.get("vehicles"), Some("5"));
         assert_eq!(s.0.unit_by_name("garage.berlin").unwrap().array("drivers").len(), 5);
         assert_eq!(s.0.unit_by_name("garage.berlin").unwrap().array("trailers").len(), 0, "trailers are not padded");
         assert!(s.garages().iter().all(|g| g.size == "Large"));
+    }
+
+    #[test]
+    fn garage_shrink_and_sell_rules() {
+        let mut s = save();
+        s.set_garage_size("garage.paris", 3).unwrap();
+        // park a vehicle in slot 4, then try to shrink: refused, nothing changed
+        s.named_mut("garage.paris").unwrap().set("vehicles[4]", "_nameless.t1");
+        assert!(s.set_garage_size("garage.paris", 2).is_err());
+        assert_eq!(s.0.unit_by_name("garage.paris").unwrap().array("vehicles").len(), 5);
+        assert!(s.set_garage_size("garage.paris", 0).is_err());
+        // free the slot: shrinking and selling now work
+        s.named_mut("garage.paris").unwrap().set("vehicles[4]", "null");
+        s.set_garage_size("garage.paris", 2).unwrap();
+        assert_eq!(s.0.unit_by_name("garage.paris").unwrap().array("vehicles").len(), 3);
+        s.set_garage_size("garage.paris", 0).unwrap();
+        assert_eq!(s.0.unit_by_name("garage.paris").unwrap().get("vehicles"), Some("0"));
+        assert_eq!(s.garages().iter().find(|g| g.id == "garage.paris").unwrap().size, "Not owned");
+    }
+
+    #[test]
+    fn wheel_arrays_keep_their_length_on_repair() {
+        let mut s = save();
+        let w = s.named_mut("_nameless.w1").unwrap();
+        w.props.push(("wheels_wear".into(), "2".into()));
+        w.props.push(("wheels_wear[0]".into(), "&3f000000".into()));
+        w.props.push(("wheels_wear[1]".into(), "&3f000000".into()));
+        s.repair("_nameless.t1").unwrap();
+        let w = s.0.unit_by_name("_nameless.w1").unwrap();
+        assert_eq!(w.get("wheels_wear"), Some("2"), "the array length must survive");
+        assert_eq!(w.array("wheels_wear"), vec!["0", "0"]);
     }
 
     #[test]
@@ -648,7 +474,7 @@ driver_ai : _nameless.d1 {
         assert_eq!(e.array("visited_cities_count"), vec!["3", "1"]);
         s.set_visited_all("ETS2", true).unwrap();
         assert!(s.cities("ETS2").iter().all(|c| c.visited));
-        assert!(s.cities("ATS").iter().all(|c| !c.visited));
+        assert!(s.cities("ATS").iter().filter(|c| c.game == "ATS").all(|c| !c.visited));
         let n = s.0.unit("economy").unwrap().array("visited_cities").len();
         assert_eq!(s.0.unit("economy").unwrap().get_i64("visited_cities"), Some(n as i64));
         assert_eq!(s.0.unit("economy").unwrap().array("visited_cities_count").len(), n);
@@ -698,7 +524,13 @@ uset g_save_format \"2\"
         }
         let g = s.garages();
         println!("garages: {} (owned {})", g.len(), g.iter().filter(|x| x.status != 0).count());
-        println!("drivers: {}", s.drivers().len());
+        let d = s.drivers();
+        println!("drivers: {} (hired {}); first pool: {:?}", d.len(), d.iter().filter(|x| x.hired).count(), d.first().map(|x| (&x.name, &x.home)));
+        let c = s.cities("ETS2");
+        println!("cities listed {} visited {} (first: {:?})", c.len(), c.iter().filter(|x| x.visited).count(), c.first().map(|x| (&x.name, &x.code)));
+        for g in s.garages().iter().take(3) {
+            println!("garage: {g:?}");
+        }
         for st in [6, 2, 3] {
             if let Some(g) = s.garages().into_iter().find(|g| g.status == st) {
                 let u = s.0.unit_by_name(&g.id).unwrap();
@@ -707,16 +539,6 @@ uset g_save_format \"2\"
             }
         }
         println!("ets2 cities visited: {}", s.cities("ETS2").iter().filter(|c| c.visited).count());
-        let mut shown = 0;
-        for u in &s.0.units {
-            for (k, v) in u.props.iter().filter(|(_, v)| v.contains(") (") && !v.starts_with("(0, 0, 0)")) {
-                if shown < 6 {
-                    println!("placement {} {} = {}", u.class, k, v);
-                }
-                shown += 1;
-            }
-        }
-        println!("nonzero placements: {shown}");
         // edit + text round trip
         s.set_money(123_456_789).unwrap();
         s.repair_all();
