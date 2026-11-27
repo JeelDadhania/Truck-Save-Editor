@@ -86,3 +86,13 @@ nav#tabs { overflow-x: auto; scrollbar-width: none; }
   main { padding: 24px 22px; }
   #editor > header { top: -24px; padding-top: 24px; margin-top: -24px; }
 }
+
+/* custom folders */
+#folders h3 { margin: 14px 6px 6px; }
+.folder { display: flex; align-items: center; gap: 6px; padding: 4px 6px; font-size: 11px; color: var(--dim); }
+.folder code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.x { background: none; color: var(--dim); padding: 0 6px; font-size: 16px; }
+.x:hover { color: #e5484d; filter: none; }
+.row.tight { margin: 6px 0 0; gap: 8px; }
+.row.tight button { padding: 7px 12px; font-size: 12px; }
+.phead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }

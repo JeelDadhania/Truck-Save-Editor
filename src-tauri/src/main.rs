@@ -1,7 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use saveedit::{Action, Save};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use tauri::Manager;
 use tauri_plugin_updater::UpdaterExt;
 use std::{
     fs,
@@ -25,6 +26,14 @@ struct Profile {
     name: String,
     path: String,
     saves: Vec<SaveRef>,
+    steam: bool,
+    custom: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct CustomFolder {
+    path: String,
+    game: String,
 }
 
 #[derive(Serialize)]
@@ -60,37 +69,100 @@ fn documents() -> Vec<PathBuf> {
     vec![home.join("Documents"), home.join("OneDrive").join("Documents")]
 }
 
+fn read_profile(dir: &Path, game: &str, custom: bool) -> Profile {
+    let mut saves: Vec<SaveRef> = fs::read_dir(dir.join("save"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|s| s.path().join("game.sii").is_file())
+        .map(|s| SaveRef {
+            name: s.file_name().to_string_lossy().into(),
+            dir: s.path().to_string_lossy().into(),
+            modified: secs(&s.path().join("game.sii")),
+        })
+        .collect();
+    saves.sort_by(|a, b| b.modified.cmp(&a.modified));
+    let path = dir.to_string_lossy().to_string();
+    Profile {
+        game: game.into(),
+        name: profile_name(&dir.file_name().unwrap_or_default().to_string_lossy()),
+        steam: path.to_lowercase().contains("steam_profiles"),
+        path,
+        saves,
+        custom,
+    }
+}
+
+/// Every sub-folder of `root` is a profile.
+fn read_profiles_in(root: &Path, game: &str, custom: bool, out: &mut Vec<Profile>) {
+    if let Ok(rd) = fs::read_dir(root) {
+        out.extend(rd.flatten().filter(|e| e.path().is_dir()).map(|e| read_profile(&e.path(), game, custom)));
+    }
+}
+
+fn folders_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_config_dir().map_err(|e| e.to_string())?.join("custom_folders.json"))
+}
+
+fn read_folders(app: &tauri::AppHandle) -> Vec<CustomFolder> {
+    folders_file(app).ok().and_then(|f| fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn write_folders(app: &tauri::AppHandle, v: &[CustomFolder]) -> Result<(), String> {
+    let f = folders_file(app)?;
+    fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(f, serde_json::to_string_pretty(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-fn scan_profiles() -> Vec<Profile> {
+fn scan_profiles(app: tauri::AppHandle) -> Vec<Profile> {
     let mut out = vec![];
     for doc in documents() {
         for (tag, folder) in GAMES {
             for sub in ["profiles", "steam_profiles"] {
-                let Ok(rd) = fs::read_dir(doc.join(folder).join(sub)) else { continue };
-                for p in rd.flatten().filter(|e| e.path().is_dir()) {
-                    let mut saves: Vec<SaveRef> = fs::read_dir(p.path().join("save"))
-                        .into_iter()
-                        .flatten()
-                        .flatten()
-                        .filter(|s| s.path().join("game.sii").is_file())
-                        .map(|s| SaveRef {
-                            name: s.file_name().to_string_lossy().into(),
-                            dir: s.path().to_string_lossy().into(),
-                            modified: secs(&s.path().join("game.sii")),
-                        })
-                        .collect();
-                    saves.sort_by(|a, b| b.modified.cmp(&a.modified));
-                    out.push(Profile {
-                        game: tag.into(),
-                        name: profile_name(&p.file_name().to_string_lossy()),
-                        path: p.path().to_string_lossy().into(),
-                        saves,
-                    });
-                }
+                read_profiles_in(&doc.join(folder).join(sub), tag, false, &mut out);
             }
         }
     }
+    for f in read_folders(&app) {
+        let root = Path::new(&f.path);
+        if root.join("profile.sii").is_file() {
+            out.push(read_profile(root, &f.game, true)); // the folder is one profile itself
+        } else {
+            read_profiles_in(root, &f.game, true, &mut out);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|p| seen.insert(p.path.to_lowercase()));
     out
+}
+
+#[tauri::command]
+fn get_folders(app: tauri::AppHandle) -> Vec<CustomFolder> {
+    read_folders(&app)
+}
+
+#[tauri::command]
+fn add_folder(app: tauri::AppHandle, path: String, game: String) -> Result<(), String> {
+    if !GAMES.iter().any(|g| g.0 == game) {
+        return Err("unknown game".into());
+    }
+    if !Path::new(&path).is_dir() {
+        return Err("that folder does not exist".into());
+    }
+    let mut v = read_folders(&app);
+    if v.iter().any(|f| f.path.eq_ignore_ascii_case(&path)) {
+        return Err("that folder is already added".into());
+    }
+    v.push(CustomFolder { path, game });
+    write_folders(&app, &v)
+}
+
+#[tauri::command]
+fn remove_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let mut v = read_folders(&app);
+    v.retain(|f| f.path != path);
+    write_folders(&app, &v)
 }
 
 fn load(dir: &str) -> Result<Save, String> {
@@ -204,7 +276,8 @@ fn restore_backup(dir: String, name: String) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![scan_profiles, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, list_backups, restore_backup])
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, list_backups, restore_backup])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

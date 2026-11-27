@@ -57,16 +57,34 @@ function show(which) {
   for (const id of ["empty", "pview", "editor"]) $(id).hidden = id !== which;
 }
 
+// ---------- custom profile folders ----------
+async function renderFolders() {
+  const list = await invoke("get_folders");
+  const game = h("select", {}, h("option", { value: "ETS2" }, "ETS2"), h("option", { value: "ATS" }, "ATS"));
+  const add = async () => {
+    const dir = await window.__TAURI__.dialog.open({ directory: true, title: "Choose a profiles folder (or one profile folder)" });
+    if (!dir) return;
+    try { await invoke("add_folder", { path: dir, game: game.value }); await scan(); } catch (e) { toast(String(e), true); }
+  };
+  $("folders").replaceChildren(
+    h("h3", {}, "Custom folders"),
+    ...list.map((f) => h("div", { class: "folder", title: f.path }, h("span", { class: "tag" }, f.game), h("code", {}, f.path),
+      h("button", { class: "x", title: "Remove", onclick: async () => { await invoke("remove_folder", { path: f.path }); scan(); } }, "×"))),
+    h("div", { class: "row tight" }, game, h("button", { class: "ghost", onclick: add }, "Add folder…"))
+  );
+}
+
 // ---------- sidebar ----------
 async function scan() {
   const list = $("profiles");
   list.replaceChildren();
+  renderFolders();
   const profiles = await invoke("scan_profiles");
   if (!profiles.length) list.append(h("p", { class: "tag" }, "No profiles found"));
   for (const p of profiles) {
     list.append(
       h("div", { class: "profile" },
-        h("button", { class: "phead", onclick: () => openProfile(p) }, p.name, h("span", { class: "tag" }, p.game)),
+        h("button", { class: "phead", onclick: () => openProfile(p) }, p.name, h("span", { class: "tag" }, p.game), p.steam && h("span", { class: "tag", title: "Steam Cloud profile: turn off Steam Cloud for the game, or the cloud copy can overwrite your edits" }, "Steam"), p.custom && h("span", { class: "tag" }, "custom")),
         !p.saves.length && h("div", { class: "save" }, "No saves"),
         p.saves.map((s) => h("button", { class: "save", onclick: (e) => openSave(p, s, e.currentTarget) }, h("span", {}, s.name), h("small", {}, ago(s.modified))))
       )

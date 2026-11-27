@@ -21,8 +21,12 @@ if (!window.__TAURI__) {
   const names = "Berlin,Paris,Roma,Madrid,Amsterdam,Vienna,Prague,Warsaw,Lisbon,Oslo,Stockholm,Helsinki,Dublin,Brussels,Bern,Athens,Sofia,Budapest,Zagreb,Riga".split(",");
   db.cities = names.map((n, i) => ({ id: n.toLowerCase(), name: n, country: ["germany", "france", "italy", "spain"][i % 4], game: "ETS2", visited: i % 3 === 0, count: i % 3 === 0 ? 2 : 0 }));
   const size = { 0: "Not owned", 6: "Tiny", 2: "Small", 3: "Large" };
+  const folders = [];
   const handlers = {
-    scan_profiles: () => [{ game: "ETS2", name: "Sample Driver", path: "x", saves: [{ dir: "s1", name: "quicksave", modified: Date.now() / 1000 - 7200 }, { dir: "s2", name: "autosave", modified: Date.now() / 1000 - 90000 }] }],
+    get_folders: () => structuredClone(folders),
+    add_folder: ({ path, game }) => { folders.push({ path, game }); },
+    remove_folder: ({ path }) => { folders.splice(folders.findIndex((f) => f.path === path), 1); },
+    scan_profiles: () => [...folders.map((f, i) => ({ game: f.game, name: "Backup Profile " + (i + 1), path: f.path, steam: false, custom: true, saves: [{ dir: "s1", name: "autosave", modified: Date.now() / 1000 - 600 }] })), { game: "ETS2", name: "Sample Driver", path: "x", steam: true, custom: false, saves: [{ dir: "s1", name: "quicksave", modified: Date.now() / 1000 - 7200 }, { dir: "s2", name: "autosave", modified: Date.now() / 1000 - 90000 }] }],
     load_save: () => structuredClone({ overview: db.overview, vehicles: db.vehicles, garages: db.garages, drivers: db.drivers }),
     get_cities: () => structuredClone(db.cities),
     profile_info: () => ({ name: "Sample Driver", company: "Sample Logistics", creation_time: 1700000000 }),
@@ -50,5 +54,5 @@ if (!window.__TAURI__) {
       return handlers.load_save();
     },
   };
-  window.__TAURI__ = { core: { invoke: async (cmd, args) => handlers[cmd](args) }, mock: true };
+  window.__TAURI__ = { dialog: { open: async () => 'Z:/Backups/ETS2 profiles' }, core: { invoke: async (cmd, args) => handlers[cmd](args) }, mock: true };
 }
