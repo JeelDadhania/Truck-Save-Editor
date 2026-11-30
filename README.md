@@ -25,7 +25,7 @@ A fast, modern save editor for **Euro Truck Simulator 2** and **American Truck S
   </tr>
   <tr>
     <td><img src="assets/screenshots/13-Update.jpg" alt="Update dialog"><br><sub>Updates inside the app</sub></td>
-    <td><img src="assets/screenshots/11-Settings.jpg" alt="Settings with language and theme"><br><sub>Settings: language, theme and units</sub></td>
+    <td><img src="assets/screenshots/14-Light-Theme.jpg" alt="Light theme"><br><sub>Dark, light or system theme</sub></td>
   </tr>
 </table>
 
