@@ -4,6 +4,8 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
+
+## 0.9.5 (2026-11-30)
 - The update pop-up now shows a **What's new** list taken from the release notes, so you can read what changed before updating.
 - A pop-up tells you when a new version is ready, with **Update and restart**, **Later** and **Skip this version**. The "Update to ..." button stays in the top bar.
 - Settings has one **Check for updates** button that shows the result right there. The duplicate in Help is gone.
