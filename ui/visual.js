@@ -149,3 +149,11 @@ function flagSelect(items, value, onpick) {
   win.onResized(sync); sync();
   document.getElementById("wClose").onclick = () => win.close();
 })();
+
+// Show the window only after the page has drawn its first frame, so there is no white or black flash
+(function () {
+  const w = window.__TAURI__ && !window.__TAURI__.mock && window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow;
+  if (!w) return;
+  const show = () => requestAnimationFrame(() => requestAnimationFrame(() => w().show().then(() => w().setFocus()).catch(() => {})));
+  if (document.readyState === "complete") show(); else addEventListener("load", show);
+})();

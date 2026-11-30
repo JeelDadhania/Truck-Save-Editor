@@ -528,6 +528,13 @@ fn main() {
                 let _ = fs::create_dir_all(&dir);
                 let _ = LOG_FILE.set(dir.join("app.log"));
             }
+            // The window starts hidden and the page shows it once it has drawn; this is only a safety net.
+            if let Some(w) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    let _ = w.show();
+                });
+            }
             std::panic::set_hook(Box::new(|info| log("PANIC", &info.to_string())));
             log("INFO", &format!("started v{} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
             Ok(())
