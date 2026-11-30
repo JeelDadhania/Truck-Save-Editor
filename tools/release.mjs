@@ -53,6 +53,20 @@ for (const [file, re, to] of edits) {
   if (!dry) writeFileSync(file, text.replace(re, to));
 }
 
+// move the "Unreleased" notes under the new version, so the release page shows them
+if (!dry) {
+  const text = readFileSync("CHANGELOG.md", "utf8");
+  const day = new Date().toISOString().slice(0, 10);
+  if (/^## Unreleased\s*$/m.test(text)) {
+    const body = text.split(/^## Unreleased\s*$/m)[1].split(/^## /m)[0];
+    if (!body.trim()) console.warn("  CHANGELOG.md: Unreleased is empty, so the release page will have no notes.");
+    writeFileSync("CHANGELOG.md", text.replace(/^## Unreleased\s*$/m, `## Unreleased
+
+## ${next} (${day})`));
+    console.log("  CHANGELOG.md");
+  } else console.warn("  CHANGELOG.md has no Unreleased section, so the release page will have no notes.");
+}
+
 if (dry) process.exit(0);
 
 sh(`git commit -am "Version ${next}"`);

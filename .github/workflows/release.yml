@@ -14,6 +14,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
+      - name: Release notes from CHANGELOG.md
+        id: notes
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          awk -v v="$v" '/^## /{p=($2==v)} p && !/^## /' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then echo "See the commit history for what changed." > notes.md; fi
+          { echo "body<<NOTES_EOF"; cat notes.md; echo "NOTES_EOF"; } >> "$GITHUB_OUTPUT"
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -22,6 +30,6 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: TruckWright ${{ github.ref_name }}
-          releaseBody: See the changes in the commit history.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
