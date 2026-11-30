@@ -353,3 +353,20 @@ button.ghost.langblank { font-size: 13px; font-weight: 400; }
 .cell.wclose:hover { background: #e5484d; color: #fff; }
 .cells .wctl { display: flex; margin: 0; border: 0; }
 .cells .wctl[hidden] { display: none; }
+
+/* ---- vehicle cards: header band ---- */
+.cards.wide:has(.vband) { gap: 14px; border: 0; }
+.vband { padding: 0 !important; gap: 0 !important; border: 1px solid var(--line) !important; border-radius: 8px !important; overflow: hidden; background: var(--card); }
+.vband.current { border-color: var(--brand) !important; box-shadow: 0 0 0 1px var(--brand); }
+.vband .vhead { padding: 12px 14px; background: linear-gradient(90deg, rgba(82, 98, 173, .55), rgba(82, 98, 173, .12)); border-bottom: 1px solid rgba(82, 98, 173, .45); }
+.vband.trailer .vhead { background: linear-gradient(90deg, rgba(122, 90, 200, .5), rgba(122, 90, 200, .1)); border-bottom-color: rgba(122, 90, 200, .45); }
+.vband .vname { color: #fff; }
+.vband .vtitle small { color: #c4cdf7; }
+.vband .brand-tile { border-radius: 7px; }
+.vband .badge { border-radius: 5px; background: rgba(255, 255, 255, .1); border-color: rgba(255, 255, 255, .25); color: #e6e9ff; }
+.vband .badge.hq { background: var(--brand); border-color: var(--brand); color: #fff; }
+.vbody { padding: 12px 14px 14px; display: grid; gap: 10px; }
+.vband .btn, .vband button { border-radius: 6px; }
+:root[data-theme="light"] .vband .vname { color: #14151b; }
+:root[data-theme="light"] .vband .vtitle small { color: #4a5593; }
+:root[data-theme="light"] .vband .badge { color: #3d4d99; background: rgba(82, 98, 173, .12); border-color: rgba(82, 98, 173, .35); }

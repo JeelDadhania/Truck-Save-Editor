@@ -444,9 +444,10 @@ function vehicleCard(x) {
   };
   cardSyncs.add(sync);
 
-  const card = h("div", { class: "card veh" },
+  const card = h("div", { class: "card veh vband " + x.kind },
     h("div", { class: "vhead" },
       h("div", { class: "vtitle" }, brandTile(x.name.split(" ")[0]), h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail))), badgeBox),
+    h("div", { class: "vbody" },
     h("div", { class: "facts" },
       fact("Stored in", x.garage ? t("{a} garage", cityNm((x.garage_id || "").split(".").pop(), x.garage)) : "Not in a garage", !x.garage),
       fact("Driver", x.driver || "Nobody", !x.driver),
@@ -467,7 +468,7 @@ function vehicleCard(x) {
           toast("Paint will be pasted when you save");
         } catch (e) { toast("Could not read the clipboard: " + e, true); }
       } }, "Paste paint"),
-      undo));
+      undo)));
   return card;
 }
 
