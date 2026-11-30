@@ -21,7 +21,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Truck Save Editor ${{ github.ref_name }}
+          releaseName: TruckWright ${{ github.ref_name }}
           releaseBody: See the changes in the commit history.
           releaseDraft: false
           prerelease: false

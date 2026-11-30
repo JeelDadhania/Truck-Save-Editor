@@ -71,7 +71,7 @@ function openHelp(startTab = "about") {
 
   const pages = {
     about: async () => h("div", {},
-      h("h2", {}, "Truck Save Editor"),
+      h("h2", {}, "TruckWright"),
       h("p", { class: "dim" }, tr("Version") + " " + (await version())),
       h("p", {}, "A fast, modern save editor for Euro Truck Simulator 2 and American Truck Simulator."),
       h("p", { class: "dim" }, "Licensed under the Apache License 2.0."),

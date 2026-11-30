@@ -78,7 +78,7 @@ fn read_log() -> String {
     let body = LOG_FILE.get().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
     let lines: Vec<&str> = body.lines().collect();
     let tail = lines[lines.len().saturating_sub(300)..].join("\n");
-    redact(&format!("Truck Save Editor v{}\nSystem: {} {}\n\n{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, tail))
+    redact(&format!("TruckWright v{}\nSystem: {} {}\n\n{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, tail))
 }
 
 #[tauri::command]

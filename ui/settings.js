@@ -55,7 +55,7 @@ async function openSettings() {
   const link = (label, key) => h("button", { class: "ghost small", onclick: () => invoke("open_link", { url: LINKS[key] }).catch((e) => toast(String(e), true)) }, label, " ↗");
   const version = $("ver").textContent;
   const modal = h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
-    dlg("Settings", `Truck Save Editor ${version}`, [
+    dlg("Settings", `TruckWright ${version}`, [
       h("div", { class: "dgrid" },
         h("div", { class: "dcol" },
           dsec("Appearance", row("Theme", themeSeg()), row("Language", langSel), h("button", { class: "ghost small langblank", title: "Creates a file with every text of the program and empty translations. Fill them in, then choose your language here.", onclick: makeBlankTranslation }, ic("globe", 16), h("span", { class: "blanktxt" }, h("b", {}, tr("Make blank translation for system language")), h("small", {}, langLabel(systemTag()))))),

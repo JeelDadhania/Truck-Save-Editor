@@ -1,4 +1,4 @@
-# Truck Save Editor
+# TruckWright
 
 A fast, modern save editor for **Euro Truck Simulator 2** and **American Truck Simulator**, written in Rust (Tauri).
 

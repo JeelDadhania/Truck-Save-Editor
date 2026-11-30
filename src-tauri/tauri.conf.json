@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Truck Save Editor",
-  "version": "0.9.0",
-  "identifier": "app.truck-save-editor",
+  "productName": "TruckWright",
+  "version": "0.9.1",
+  "identifier": "app.truckwright",
   "build": {
     "frontendDist": "../ui"
   },
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Truck Save Editor",
+        "title": "TruckWright",
         "width": 1100,
         "height": 720,
         "minWidth": 640,
