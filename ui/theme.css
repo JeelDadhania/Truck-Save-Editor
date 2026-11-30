@@ -433,3 +433,4 @@ button, .tab, .segb, .badge, .tag, .undo, button.ghost, .hbtns button, .row.tigh
 /* gaps between the Help tabs */
 .dhead .helptabs { display: flex; gap: 26px; margin: 0 10px 0 16px; flex-wrap: nowrap; }
 .dhead .helptabs .tab { padding: 10px 2px; white-space: nowrap; }
+.newtag, button .newtag { color: #fff !important; }

@@ -673,7 +673,9 @@ setLang(initialLang(), false).then(() => scan()).then(() => new Promise((r) => (
   // screenshots with the sample data: ?shot=<tab> opens the first save on that tab; shot=settings / help opens that dialog
   const shot = window.__TAURI__.mock && new URLSearchParams(location.search).get("shot");
   if (!shot) return;
-  $("ver").textContent = "v0.1.0"; document.querySelector(".wctl").hidden = false;
+  $("ver").textContent = "v0.9.3"; document.querySelector(".wctl").hidden = false;
+  const th = new URLSearchParams(location.search).get("theme");
+  if (th) setTheme(th);
   if (shot === "home") return;
   const p = profilesCache.find((x) => x.saves.length);
   await openSave(p, p.saves[0], document.createElement("button"));
@@ -681,6 +683,7 @@ setLang(initialLang(), false).then(() => scan()).then(() => new Promise((r) => (
   if (TABS[shot]) { tab = shot; await render(); }
   else if (shot === "settings") openSettings();
   else if (shot === "help") openHelp();
+  else if (shot === "update") { offerUpdate("1.0.0"); $("update").click(); }
   else if (shot === "parts") { tab = "trucks"; await render(); openParts(cur.data.vehicles.find((v) => v.kind === "truck")); }
 });
 
