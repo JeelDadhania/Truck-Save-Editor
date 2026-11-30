@@ -67,6 +67,7 @@ if (!window.__TAURI__) {
     copy_settings: ({ names }) => names.length, export_settings: ({ names }) => names.length, zip_settings: () => [{ name: "controls.sii", size: 1 }, { name: "config.cfg", size: 1 }], import_settings: ({ names }) => names.length,
     open_link: () => null, check_update: () => null, install_update: () => new Promise(() => {}),
     log_event: () => null,
+    is_debug: () => true,
     read_log: () => "TruckWright v0.9.0\nSystem: windows x86_64\n\n2026-11-30 10:12:03 UTC [INFO] started v0.9.0 on windows x86_64\n2026-11-30 10:12:41 UTC [INFO] opened a save: 4 trucks and trailers, 5 garages, 60 drivers\n2026-11-30 10:14:08 UTC [INFO] saved 2 edit(s): SetMoney, RepairPart",
     open_log_folder: () => null,
     custom_langs: () => [],

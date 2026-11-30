@@ -689,21 +689,24 @@ setLang(initialLang(), false).then(() => scan()).then(() => new Promise((r) => (
 
 // ---------- updates ----------
 // A button appears in the top bar when a newer release exists. It opens a small dialog, then downloads, installs and restarts.
-function offerUpdate(v) {
+function offerUpdate(v, preview = false) {
   const b = $("update");
   b.hidden = false;
   b.replaceChildren(ic("refresh", 14), `${tr("Update to")} ${v}`);
   b.classList.add("has-update");
-  b.onclick = () => {
+  const openIt = () => {
+    if (document.getElementById("modal")) return;
     const close = () => document.getElementById("modal")?.remove();
     const status = h("p", { class: "dim" }, "");
     const bar = h("div", { class: "upbar", hidden: true }, h("i", {}));
     const go = h("button", { onclick: async () => {
       go.disabled = true; later.disabled = true; bar.hidden = false;
       status.replaceChildren(tr("Downloading and installing… the program restarts by itself when it is done."));
+      if (preview) { setTimeout(() => { bar.hidden = true; status.replaceChildren("Preview only: nothing was downloaded or installed."); go.disabled = false; later.disabled = false; }, 3500); return; }
       try { await invoke("install_update"); } catch (e) { status.replaceChildren(String(e)); bar.hidden = true; go.disabled = false; later.disabled = false; }
     } }, ic("check", 14), "Update and restart");
     const later = h("button", { class: "ghost", onclick: close }, "Later");
+    const skip = h("button", { class: "ghost", title: "Do not show this pop-up again for this version. The button in the top bar stays.", onclick: () => { try { localStorage.setItem("tse-skip", v); } catch {} close(); } }, "Skip this version");
     document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
       dlg("Update available", `TruckWright ${v}`, [
         h("div", { class: "dsec" },
@@ -711,8 +714,12 @@ function offerUpdate(v) {
           h("p", {}, `${tr("You have version")} ${$("ver").textContent.replace(/^v/, "") || "?"}. ${tr("Version")} ${v} ${tr("is ready.")}`),
           h("p", { class: "dim" }, "The update is downloaded, checked against the project's signature, installed, and the program restarts. Your saves and settings are not touched."),
           h("p", {}, h("a", { href: "#", class: "ext", onclick: (e) => { e.preventDefault(); invoke("open_link", { url: "https://github.com/JeelDadhania/Truck-Save-Editor/releases/latest" }).catch((err) => toast(String(err), true)); } }, "See what changed"))),
-        status, bar], close, { foot: [later, go] })));
+        status, bar], close, { foot: [skip, later, go] })));
   };
+  b.onclick = openIt;
+  // pop the dialog up by itself once the window is ready, unless this version was skipped
+  if (!preview && localStorage.getItem("tse-skip") !== v) setTimeout(openIt, 1500);
+  if (preview) openIt();
 }
 if (!window.__TAURI__.mock) {
   window.__TAURI__.app?.getVersion().then((v) => ($("ver").textContent = "v" + v));
@@ -728,3 +735,7 @@ $("decrypt").onclick = async () => {
   if (!cur) return;
   try { toast("Readable copy saved: " + (await invoke("export_readable", { dir: cur.dir }))); } catch (e) { toast(String(e), true); }
 };
+// Development builds only: Ctrl+Shift+U shows the update pop-up with a made-up version, so it can be looked at without a release.
+invoke("is_debug").then((dev) => {
+  if (dev) addEventListener("keydown", (e) => { if (e.ctrlKey && e.shiftKey && e.code === "KeyU") offerUpdate("9.9.9", true); });
+}).catch(() => {});

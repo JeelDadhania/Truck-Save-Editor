@@ -97,24 +97,6 @@ function openHelp(startTab = "about") {
         h("li", {}, "Swapping truck parts offers the parts found on other trucks of the same model in your save. To bring in other parts, copy a whole setup from another save."),
         h("li", {}, "With Steam Cloud on, the cloud copy can overwrite your edits. Turn Steam Cloud off for the game first."),
         h("li", {}, "Readable copy writes a plain text version of the save next to it, for checking what is inside."))),
-    updates: async () => {
-      const out = h("p", { class: "dim" }, "");
-      const btn = h("button", {}, "Check for updates");
-      const run = async () => {
-        btn.disabled = true; out.className = "dim"; out.replaceChildren(tr("Checking…"));
-        try {
-          if (!window.__TAURI__.mock) {
-            const v = await invoke("check_update");
-            if (v) {
-              out.className = ""; out.replaceChildren(`${tr("Version")} ${v} ${tr("is available.")} `, h("button", { class: "small", onclick: async () => { out.replaceChildren(tr("Installing…")); try { await invoke("install_update"); } catch (e) { out.replaceChildren(String(e)); } } }, "Install and restart"));
-            } else { out.replaceChildren(tr("You have the latest version.")); }
-          } else out.replaceChildren(tr("You have the latest version."));
-        } catch (e) { out.className = "dim"; out.replaceChildren(tr("Could not check for updates. Check your internet connection and try again.") + " (" + String(e).slice(0, 120) + ")"); }
-        btn.disabled = false;
-      };
-      btn.onclick = run;
-      return h("div", {}, h("h2", {}, "Updates"), h("p", {}, tr("You are using version") + " " + (await version()) + ". " + tr("The program also checks by itself when it starts.")), btn, out);
-    },
   };
 
   pages.report = async () => {
@@ -134,10 +116,10 @@ function openHelp(startTab = "about") {
   };
   const tabs = h("nav", { class: "helptabs" });
   async function draw() {
-    tabs.replaceChildren(...[["about", "About"], ["howto", "How to use"], ["updates", "Updates"], ["report", "Report a problem"]].map(([k, l]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; draw(); } }, l)));
+    tabs.replaceChildren(...[["about", "About"], ["howto", "How to use"], ["report", "Report a problem"]].map(([k, l]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; draw(); } }, l)));
     body.replaceChildren(await pages[tab]());
   }
   document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
-    dlg("Help", "About, how to use, updates", [body], close, { wide: true, headExtra: tabs })));
+    dlg("Help", "About, how to use, report a problem", [body], close, { wide: true, headExtra: tabs })));
   draw();
 }

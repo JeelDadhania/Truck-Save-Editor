@@ -54,6 +54,17 @@ async function openSettings() {
   const auto = h("input", { type: "checkbox", class: "chk", checked: settings.autoCheck !== false, onchange: () => { settings.autoCheck = auto.checked; saveSettings(); } });
   const link = (label, key) => h("button", { class: "ghost small", onclick: () => invoke("open_link", { url: LINKS[key] }).catch((e) => toast(String(e), true)) }, label, " ↗");
   const version = $("ver").textContent;
+  const dev = await invoke("is_debug").catch(() => false);
+  const result = h("small", { class: "dim" }, "");
+  const checkBtn = h("button", { class: "ghost small", onclick: async () => {
+    checkBtn.disabled = true; result.className = "dim"; result.replaceChildren(tr("Checking…"));
+    try {
+      const v = window.__TAURI__.mock ? null : await invoke("check_update");
+      if (v) { result.className = ""; result.replaceChildren(`${tr("Version")} ${v} ${tr("is available.")} `, h("button", { class: "small", onclick: () => { document.getElementById("modal")?.remove(); offerUpdate(v); $("update").click(); } }, "Update now")); }
+      else result.replaceChildren(tr("You have the latest version."));
+    } catch (e) { result.replaceChildren(tr("Could not check for updates. Check your internet connection and try again.")); }
+    checkBtn.disabled = false;
+  } }, "Check for updates");
   const modal = h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
     dlg("Settings", `TruckWright ${version}`, [
       h("div", { class: "dgrid" },
@@ -64,7 +75,9 @@ async function openSettings() {
           dsec("Money", row("Money shown as (Euro Truck Simulator 2)", curSel("ETS2")), row("Money shown as (American Truck Simulator)", curSel("ATS")), h("small", { class: "dim" }, "These only change how numbers are shown. Your saves always keep the game's own units.")),
           dsec("Updates",
             h("label", { class: "inline" }, auto, " ", tr("Check for updates when the program starts")),
-            row("Version", h("button", { class: "ghost small", onclick: () => { document.getElementById("modal")?.remove(); openHelp("updates"); } }, "Check for updates"), version)),
+            row("Version", checkBtn, version),
+            result,
+            dev ? h("button", { class: "ghost small", title: "Development build only: shows the update pop-up with a made-up version", onclick: () => { close(); offerUpdate("9.9.9", true); } }, "Preview the update pop-up") : null),
           dsec("Community", h("div", { class: "row tight" }, link("GitHub", "project"), link("Report a problem", "issues")))))],
       close, { wide: true, foot: h("button", { onclick: close }, "Done") }));
   document.body.append(modal);
