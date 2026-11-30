@@ -18,7 +18,8 @@
         "decorations": false,
         "maximized": true,
         "center": true,
-        "resizable": true
+        "resizable": true,
+        "backgroundColor": "#0d0e12"
       }
     ],
     "security": {
