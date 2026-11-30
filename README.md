@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/TruckWright-dark.svg">
+    <img src="assets/branding/TruckWright-light.svg" alt="TruckWright" width="260">
+  </picture>
+</p>
+
 # TruckWright
 
 A fast, modern save editor for **Euro Truck Simulator 2** and **American Truck Simulator**, written in Rust (Tauri).
