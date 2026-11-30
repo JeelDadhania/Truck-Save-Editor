@@ -325,11 +325,18 @@ fn fix_save_format(game: String) -> Result<String, String> {
     Err("game config.cfg not found".into())
 }
 
-/// Returns the new version number if an update is available.
+#[derive(Serialize)]
+struct UpdateInfo {
+    version: String,
+    /// the release notes written for that version (may be empty)
+    notes: String,
+}
+
+/// Returns the new version and its notes if an update is available.
 #[tauri::command]
-async fn check_update(app: tauri::AppHandle) -> Result<Option<String>, String> {
+async fn check_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
     let up = app.updater().map_err(|e| e.to_string())?;
-    Ok(up.check().await.map_err(|e| e.to_string())?.map(|u| u.version))
+    Ok(up.check().await.map_err(|e| e.to_string())?.map(|u| UpdateInfo { version: u.version, notes: u.body.unwrap_or_default() }))
 }
 
 #[tauri::command]

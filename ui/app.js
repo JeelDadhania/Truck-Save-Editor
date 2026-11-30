@@ -683,13 +683,14 @@ setLang(initialLang(), false).then(() => scan()).then(() => new Promise((r) => (
   if (TABS[shot]) { tab = shot; await render(); }
   else if (shot === "settings") openSettings();
   else if (shot === "help") openHelp();
-  else if (shot === "update") { offerUpdate("1.0.0"); $("update").click(); }
+  else if (shot === "update") { offerUpdate("1.0.0", false, SAMPLE_NOTES); $("update").click(); }
   else if (shot === "parts") { tab = "trucks"; await render(); openParts(cur.data.vehicles.find((v) => v.kind === "truck")); }
 });
 
 // ---------- updates ----------
+const SAMPLE_NOTES = ["- A pop-up now tells you when a new version is ready.", "- One Check for updates button in Settings.", "- Small fixes."].join("\n");
 // A button appears in the top bar when a newer release exists. It opens a small dialog, then downloads, installs and restarts.
-function offerUpdate(v, preview = false) {
+function offerUpdate(v, preview = false, notes = "") {
   const b = $("update");
   b.hidden = false;
   b.replaceChildren(ic("refresh", 14), `${tr("Update to")} ${v}`);
@@ -709,11 +710,14 @@ function offerUpdate(v, preview = false) {
     const skip = h("button", { class: "ghost", title: "Do not show this pop-up again for this version. The button in the top bar stays.", onclick: () => { try { localStorage.setItem("tse-skip", v); } catch {} close(); } }, "Skip this version");
     document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
       dlg("Update available", `TruckWright ${v}`, [
+        notes.trim() && h("div", { class: "dsec" },
+          h("div", { class: "dlabel" }, "What's new"),
+          h("ul", { class: "notes" }, notes.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => h("li", {}, l.replace(/^[-*]\s+/, "").replace(/\*\*/g, ""))))),
         h("div", { class: "dsec" },
           h("div", { class: "dlabel" }, "What happens"),
           h("p", {}, `${tr("You have version")} ${$("ver").textContent.replace(/^v/, "") || "?"}. ${tr("Version")} ${v} ${tr("is ready.")}`),
           h("p", { class: "dim" }, "The update is downloaded, checked against the project's signature, installed, and the program restarts. Your saves and settings are not touched."),
-          h("p", {}, h("a", { href: "#", class: "ext", onclick: (e) => { e.preventDefault(); invoke("open_link", { url: "https://github.com/JeelDadhania/Truck-Save-Editor/releases/latest" }).catch((err) => toast(String(err), true)); } }, "See what changed"))),
+          h("p", {}, h("a", { href: "#", class: "ext", onclick: (e) => { e.preventDefault(); invoke("open_link", { url: "https://github.com/JeelDadhania/Truck-Save-Editor/releases/latest" }).catch((err) => toast(String(err), true)); } }, "See all releases"))),
         status, bar], close, { foot: [skip, later, go] })));
   };
   b.onclick = openIt;
@@ -723,10 +727,10 @@ function offerUpdate(v, preview = false) {
 }
 if (!window.__TAURI__.mock) {
   window.__TAURI__.app?.getVersion().then((v) => ($("ver").textContent = "v" + v));
-  (JSON.parse(localStorage.getItem("tse-settings") || "{}").autoCheck === false ? Promise.resolve(null) : invoke("check_update")).then((v) => { if (v) offerUpdate(v); }).catch(() => {}); // offline, or no release published yet
+  (JSON.parse(localStorage.getItem("tse-settings") || "{}").autoCheck === false ? Promise.resolve(null) : invoke("check_update")).then((u) => { if (u) offerUpdate(u.version, false, u.notes); }).catch(() => {}); // offline, or no release published yet
 } else if (new URLSearchParams(location.search).get("update")) {
   // preview of the update flow with sample data
-  setTimeout(() => { $("ver").textContent = "v0.9.1"; offerUpdate(new URLSearchParams(location.search).get("update")); }, 300);
+  setTimeout(() => { $("ver").textContent = "v0.9.1"; offerUpdate(new URLSearchParams(location.search).get("update"), false, SAMPLE_NOTES); }, 300);
 }
 
 // ---------- header tools (the old tool's Open Folder and Decrypt) ----------
@@ -737,5 +741,5 @@ $("decrypt").onclick = async () => {
 };
 // Development builds only: Ctrl+Shift+U shows the update pop-up with a made-up version, so it can be looked at without a release.
 invoke("is_debug").then((dev) => {
-  if (dev) addEventListener("keydown", (e) => { if (e.ctrlKey && e.shiftKey && e.code === "KeyU") offerUpdate("9.9.9", true); });
+  if (dev) addEventListener("keydown", (e) => { if (e.ctrlKey && e.shiftKey && e.code === "KeyU") offerUpdate("9.9.9", true, SAMPLE_NOTES); });
 }).catch(() => {});
