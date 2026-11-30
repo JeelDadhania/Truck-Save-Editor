@@ -1,4 +1,9 @@
-const { invoke } = window.__TAURI__.core;
+const rawInvoke = window.__TAURI__.core.invoke;
+const logEvent = (level, msg) => rawInvoke("log_event", { level, msg: String(msg) }).catch(() => {});
+// every failed backend call goes to the log file, then still reaches the screen as before
+const invoke = (cmd, args) => rawInvoke(cmd, args).catch((e) => { if (cmd !== "log_event") logEvent("error", `${cmd}: ${e}`); throw e; });
+addEventListener("error", (e) => logEvent("error", `page error: ${e.message} at ${e.filename}:${e.lineno}`));
+addEventListener("unhandledrejection", (e) => logEvent("error", `unhandled: ${e.reason}`));
 const $ = (id) => document.getElementById(id);
 
 const SKILLS = {

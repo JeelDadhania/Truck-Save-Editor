@@ -58,6 +58,8 @@ const LINKS = {
   issues: "https://github.com/JeelDadhania/Truck-Save-Editor/issues",
   original: "https://github.com/LIPtoH/TS-SE-Tool",
   scs: "https://forum.scssoft.com",
+  artcraft: "https://github.com/storytold/craft-launcher",
+  newissue: "https://github.com/JeelDadhania/Truck-Save-Editor/issues/new",
 };
 
 function openHelp(startTab = "about") {
@@ -77,6 +79,8 @@ function openHelp(startTab = "about") {
       h("h3", {}, "Credits"),
       h("p", {}, "Inspired by TS SE Tool by LIPtoH, which many drivers have used for years. This is a new program written from scratch. It shares no code with the original, and uses its list of city and cargo names."),
       h("div", { class: "linklist" }, link("Original TS SE Tool", "original")),
+      h("p", {}, "The look of the interface is inspired by ArtCraft Launcher. No code or artwork from it is used here."),
+      h("div", { class: "linklist" }, link("ArtCraft Launcher", "artcraft")),
       h("p", { class: "dim" }, "Euro Truck Simulator 2 and American Truck Simulator are trademarks of SCS Software. This program is not affiliated with or endorsed by SCS Software.")),
     howto: async () => h("div", {},
       h("h2", {}, "How to use"),
@@ -113,9 +117,24 @@ function openHelp(startTab = "about") {
     },
   };
 
+  pages.report = async () => {
+    const box = h("pre", { class: "logbox" }, tr("Loading…"));
+    let text = "";
+    try { text = await invoke("read_log"); box.textContent = text; } catch (e) { box.textContent = String(e); }
+    const copy = async () => { try { await navigator.clipboard.writeText(text); toast("Report copied. Paste it into the problem report."); } catch { toast("Could not copy. Select the text and copy it.", true); } };
+    return h("div", {},
+      h("h2", {}, "Report a problem"),
+      h("p", {}, "If something goes wrong, the program writes what happened to a small log file on this computer. Nothing is sent anywhere by itself. Copy the report and paste it into a new problem report on the project page."),
+      h("p", { class: "dim" }, "The report holds the version, your Windows type, and the last lines of the log. It does not hold your saves, and your Windows user name is removed from paths."),
+      h("div", { class: "row tight" },
+        h("button", { onclick: copy }, "Copy report"),
+        h("button", { class: "ghost", onclick: async () => { await copy(); invoke("open_link", { url: LINKS.newissue }).catch((e) => toast(String(e), true)); } }, "Copy and open problem page"),
+        h("button", { class: "ghost", onclick: () => invoke("open_log_folder").catch((e) => toast(String(e), true)) }, "Open log folder")),
+      box);
+  };
   const tabs = h("nav", { class: "helptabs" });
   async function draw() {
-    tabs.replaceChildren(...[["about", "About"], ["howto", "How to use"], ["updates", "Updates"]].map(([k, l]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; draw(); } }, l)));
+    tabs.replaceChildren(...[["about", "About"], ["howto", "How to use"], ["updates", "Updates"], ["report", "Report a problem"]].map(([k, l]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; draw(); } }, l)));
     body.replaceChildren(await pages[tab]());
   }
   document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },

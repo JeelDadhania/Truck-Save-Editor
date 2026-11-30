@@ -11,6 +11,82 @@ use std::{
     time::UNIX_EPOCH,
 };
 
+static LOG_FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// "2026-11-30 14:03:09 UTC", without pulling in a date library
+fn stamp() -> String {
+    let secs = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// Append one line to the log file (app.log, rotated at 1 MB). Never fails the caller.
+fn log(level: &str, msg: &str) {
+    use std::io::Write;
+    let Some(p) = LOG_FILE.get() else { return };
+    if fs::metadata(p).map(|m| m.len() > 1_000_000).unwrap_or(false) {
+        let _ = fs::rename(p, p.with_extension("log.old"));
+    }
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(f, "{} [{level}] {}", stamp(), msg.replace('\n', " | "));
+    }
+}
+
+/// Remove the Windows user name from paths so a log can be shared.
+fn redact(text: &str) -> String {
+    let mut out = text.to_string();
+    if let Ok(home) = std::env::var("USERPROFILE") {
+        out = out.replace(&home, "%USERPROFILE%").replace(&home.replace('\\', "/"), "%USERPROFILE%");
+    }
+    let mut result = String::new();
+    let mut rest = out.as_str();
+    while let Some(i) = rest.to_lowercase().find("users") {
+        let (head, tail) = rest.split_at(i + 5);
+        result.push_str(head);
+        let sep = tail.chars().next();
+        if matches!(sep, Some('\\') | Some('/')) {
+            let after = &tail[1..];
+            let end = after.find(['\\', '/', '"', ' ']).unwrap_or(after.len());
+            result.push(sep.unwrap());
+            result.push_str("<user>");
+            rest = &after[end..];
+        } else {
+            rest = tail;
+        }
+    }
+    result.push_str(rest);
+    result
+}
+
+#[tauri::command]
+fn log_event(level: String, msg: String) {
+    log(&level.to_uppercase(), &msg.chars().take(2000).collect::<String>());
+}
+
+/// What a tester sends: version, system and the last lines of the log, with user names removed.
+#[tauri::command]
+fn read_log() -> String {
+    let body = LOG_FILE.get().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
+    let lines: Vec<&str> = body.lines().collect();
+    let tail = lines[lines.len().saturating_sub(300)..].join("\n");
+    redact(&format!("Truck Save Editor v{}\nSystem: {} {}\n\n{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, tail))
+}
+
+#[tauri::command]
+fn open_log_folder() -> Result<(), String> {
+    let dir = LOG_FILE.get().and_then(|p| p.parent()).ok_or("no log folder")?;
+    std::process::Command::new("explorer").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 const GAMES: [(&str, &str); 2] = [("ETS2", "Euro Truck Simulator 2"), ("ATS", "American Truck Simulator")];
 const BACKUP_PREFIX: &str = "game.sii.backup-";
 
@@ -173,21 +249,33 @@ fn load(dir: &str) -> Result<Save, String> {
 
 #[tauri::command]
 fn load_save(dir: String) -> Result<Everything, String> {
-    let s = load(&dir)?;
-    Ok(Everything { overview: s.overview()?, vehicles: s.vehicles(), garages: s.garages(), drivers: s.drivers() })
+    let r = (|| -> Result<Everything, String> {
+        let s = load(&dir)?;
+        Ok(Everything { overview: s.overview()?, vehicles: s.vehicles(), garages: s.garages(), drivers: s.drivers() })
+    })();
+    match &r {
+        Ok(e) => log("INFO", &format!("opened a save: {} trucks and trailers, {} garages, {} drivers", e.vehicles.len(), e.garages.len(), e.drivers.len())),
+        Err(e) => log("ERROR", &format!("could not open {dir}: {e}")),
+    }
+    r
 }
 
 /// Apply all edits to memory first; only touch the file if every edit worked.
 #[tauri::command]
 fn apply_edits(dir: String, actions: Vec<Action>) -> Result<Everything, String> {
+    let kinds: Vec<String> = actions.iter().map(|a| format!("{a:?}").split([' ', '(']).next().unwrap_or("").to_string()).collect();
     let mut s = load(&dir)?;
     for a in &actions {
-        s.apply(a)?;
+        if let Err(e) = s.apply(a) {
+            log("ERROR", &format!("edit failed ({}): {e}", format!("{a:?}").split([' ', '(']).next().unwrap_or("")));
+            return Err(e);
+        }
     }
     let file = Path::new(&dir).join("game.sii");
     fs::copy(&file, Path::new(&dir).join(format!("{BACKUP_PREFIX}{}", now())))
-        .map_err(|e| format!("backup failed, nothing changed: {e}"))?;
-    fs::write(&file, s.0.to_text()).map_err(|e| format!("write failed: {e}"))?;
+        .map_err(|e| { log("ERROR", &format!("backup failed: {e}")); format!("backup failed, nothing changed: {e}") })?;
+    fs::write(&file, s.0.to_text()).map_err(|e| { log("ERROR", &format!("write failed: {e}")); format!("write failed: {e}") })?;
+    log("INFO", &format!("saved {} edit(s): {}", kinds.len(), kinds.join(", ")));
     load_save(dir)
 }
 
@@ -337,7 +425,7 @@ fn make_blank_translation(app: tauri::AppHandle, code: String, content: String) 
 /// Open one of the project's own web pages in the browser. Anything else is refused.
 #[tauri::command]
 fn open_link(url: String) -> Result<(), String> {
-    const OK: [&str; 3] = ["https://github.com/JeelDadhania/Truck-Save-Editor", "https://github.com/LIPtoH/TS-SE-Tool", "https://forum.scssoft.com"];
+    const OK: [&str; 4] = ["https://github.com/JeelDadhania/Truck-Save-Editor", "https://github.com/LIPtoH/TS-SE-Tool", "https://github.com/storytold/craft-launcher", "https://forum.scssoft.com"];
     if !OK.iter().any(|l| url == *l || url.starts_with(&format!("{l}/"))) || url.contains(['&', '"', ' ', '^', '|', '<', '>']) {
         return Err("that link is not allowed".into());
     }
@@ -435,9 +523,36 @@ fn restore_backup(dir: String, name: String) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .setup(|app| {
+            if let Ok(dir) = app.path().app_log_dir() {
+                let _ = fs::create_dir_all(&dir);
+                let _ = LOG_FILE.set(dir.join("app.log"));
+            }
+            std::panic::set_hook(Box::new(|info| log("PANIC", &info.to_string())));
+            log("INFO", &format!("started v{} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
+            Ok(())
+        })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder])
         .run(tauri::generate_context!())
         .expect("error while running app");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_names_are_removed_from_paths() {
+        assert_eq!(redact(r"could not open C:\Users\Jeel\Documents\x"), r"could not open C:\Users\<user>\Documents\x");
+        assert_eq!(redact("C:/Users/Jeel/a and D:/Users/Bob"), "C:/Users/<user>/a and D:/Users/<user>");
+        assert_eq!(redact("nothing here"), "nothing here");
+    }
+
+    #[test]
+    fn stamp_has_the_expected_shape() {
+        let s = stamp();
+        assert!(s.len() == 23 && s.ends_with("UTC") && s.starts_with("20"), "{s}");
+    }
 }
