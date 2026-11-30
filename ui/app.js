@@ -684,20 +684,39 @@ setLang(initialLang(), false).then(() => scan()).then(() => new Promise((r) => (
   else if (shot === "parts") { tab = "trucks"; await render(); openParts(cur.data.vehicles.find((v) => v.kind === "truck")); }
 });
 
-// ---------- updates (real app only) ----------
+// ---------- updates ----------
+// A button appears in the top bar when a newer release exists. It opens a small dialog, then downloads, installs and restarts.
+function offerUpdate(v) {
+  const b = $("update");
+  b.hidden = false;
+  b.replaceChildren(ic("refresh", 14), `${tr("Update to")} ${v}`);
+  b.classList.add("has-update");
+  b.onclick = () => {
+    const close = () => document.getElementById("modal")?.remove();
+    const status = h("p", { class: "dim" }, "");
+    const bar = h("div", { class: "upbar", hidden: true }, h("i", {}));
+    const go = h("button", { onclick: async () => {
+      go.disabled = true; later.disabled = true; bar.hidden = false;
+      status.replaceChildren(tr("Downloading and installing… the program restarts by itself when it is done."));
+      try { await invoke("install_update"); } catch (e) { status.replaceChildren(String(e)); bar.hidden = true; go.disabled = false; later.disabled = false; }
+    } }, ic("check", 14), "Update and restart");
+    const later = h("button", { class: "ghost", onclick: close }, "Later");
+    document.body.append(h("div", { id: "modal", onclick: (e) => e.target.id === "modal" && close() },
+      dlg("Update available", `TruckWright ${v}`, [
+        h("div", { class: "dsec" },
+          h("div", { class: "dlabel" }, "What happens"),
+          h("p", {}, `${tr("You have version")} ${$("ver").textContent.replace(/^v/, "") || "?"}. ${tr("Version")} ${v} ${tr("is ready.")}`),
+          h("p", { class: "dim" }, "The update is downloaded, checked against the project's signature, installed, and the program restarts. Your saves and settings are not touched."),
+          h("p", {}, h("a", { href: "#", class: "ext", onclick: (e) => { e.preventDefault(); invoke("open_link", { url: "https://github.com/JeelDadhania/Truck-Save-Editor/releases/latest" }).catch((err) => toast(String(err), true)); } }, "See what changed"))),
+        status, bar], close, { foot: [later, go] })));
+  };
+}
 if (!window.__TAURI__.mock) {
   window.__TAURI__.app?.getVersion().then((v) => ($("ver").textContent = "v" + v));
-  (JSON.parse(localStorage.getItem("tse-settings") || "{}").autoCheck === false ? Promise.resolve(null) : invoke("check_update")).then((v) => {
-    if (!v) return;
-    const b = $("update");
-    b.hidden = false;
-    b.textContent = `${tr("Update to")} ${v}`;
-    b.onclick = async () => {
-      b.disabled = true;
-      b.textContent = tr("Installing…");
-      try { await invoke("install_update"); } catch (e) { toast(String(e), true); b.disabled = false; b.textContent = `${tr("Update to")} ${v}`; }
-    };
-  }).catch(() => {}); // offline, or no release published yet
+  (JSON.parse(localStorage.getItem("tse-settings") || "{}").autoCheck === false ? Promise.resolve(null) : invoke("check_update")).then((v) => { if (v) offerUpdate(v); }).catch(() => {}); // offline, or no release published yet
+} else if (new URLSearchParams(location.search).get("update")) {
+  // preview of the update flow with sample data
+  setTimeout(() => { $("ver").textContent = "v0.9.1"; offerUpdate(new URLSearchParams(location.search).get("update")); }, 300);
 }
 
 // ---------- header tools (the old tool's Open Folder and Decrypt) ----------
