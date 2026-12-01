@@ -99,8 +99,39 @@ const BACKUP_PREFIX: &str = "game.sii.backup-";
 #[derive(Serialize)]
 struct SaveRef {
     dir: String,
+    /// the folder name ("autosave", "autosave_drive_2", "3", ...)
     name: String,
+    /// when the file on disk was last changed (other programs, sync tools and this editor change it too)
     modified: u64,
+    /// when the game itself saved it (from info.sii); falls back to the file time
+    saved_at: u64,
+    /// the name the player gave this save in the game (empty for autosaves)
+    title: String,
+    /// "autosave", "quicksave" or "manual"
+    kind: &'static str,
+    money: Option<i64>,
+    xp: Option<i64>,
+}
+
+/// Name, money, XP and save time the game wrote into a save's info.sii. Missing or unreadable files give empty values.
+fn save_info(dir: &Path) -> (String, Option<i64>, Option<i64>, Option<i64>) {
+    let none = (String::new(), None, None, None);
+    let Ok(bytes) = fs::read(dir.join("info.sii")) else { return none };
+    let Ok(doc) = sii::read(&bytes) else { return none };
+    let Some(u) = doc.units.iter().find(|u| u.class == "save_container") else { return none };
+    let title = u.get("name").map(sii::unquote).unwrap_or_default();
+    (title.trim().to_string(), u.get_i64("info_money_account"), u.get_i64("info_players_experience"), u.get_i64("file_time"))
+}
+
+fn save_kind(folder: &str) -> &'static str {
+    let f = folder.to_lowercase();
+    if f.starts_with("autosave") {
+        "autosave"
+    } else if f.starts_with("quicksave") {
+        "quicksave"
+    } else {
+        "manual"
+    }
 }
 
 #[derive(Serialize)]
@@ -158,13 +189,15 @@ fn read_profile(dir: &Path, game: &str, custom: bool) -> Profile {
         .flatten()
         .flatten()
         .filter(|s| s.path().join("game.sii").is_file())
-        .map(|s| SaveRef {
-            name: s.file_name().to_string_lossy().into(),
-            dir: s.path().to_string_lossy().into(),
-            modified: secs(&s.path().join("game.sii")),
+        .map(|s| {
+            let name: String = s.file_name().to_string_lossy().into();
+            let (title, money, xp, file_time) = save_info(&s.path());
+            let modified = secs(&s.path().join("game.sii"));
+            let saved_at = file_time.filter(|t| *t > 0).map_or(modified, |t| t as u64);
+            SaveRef { kind: save_kind(&name), name, dir: s.path().to_string_lossy().into(), modified, saved_at, title, money, xp }
         })
         .collect();
-    saves.sort_by(|a, b| b.modified.cmp(&a.modified));
+    saves.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
     let path = dir.to_string_lossy().to_string();
     Profile {
         game: game.into(),
@@ -568,6 +601,24 @@ mod tests {
         assert_eq!(redact(r"could not open C:\Users\Jeel\Documents\x"), r"could not open C:\Users\<user>\Documents\x");
         assert_eq!(redact("C:/Users/Jeel/a and D:/Users/Bob"), "C:/Users/<user>/a and D:/Users/<user>");
         assert_eq!(redact("nothing here"), "nothing here");
+    }
+
+    #[test]
+    fn save_folders_are_told_apart() {
+        assert_eq!(save_kind("autosave"), "autosave");
+        assert_eq!(save_kind("autosave_drive_3"), "autosave");
+        assert_eq!(save_kind("quicksave"), "quicksave");
+        assert_eq!(save_kind("3"), "manual");
+    }
+
+    #[test]
+    fn save_info_reads_the_name_money_and_xp() {
+        let dir = std::env::temp_dir().join(format!("tw-info-{}", now()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("info.sii"), "SiiNunit\n{\nsave_container : _nameless.1.2.3 {\n name: \"Before the job\"\n file_time: 1700000000\n info_money_account: 5000\n info_players_experience: 120\n}\n}\n").unwrap();
+        assert_eq!(save_info(&dir), ("Before the job".to_string(), Some(5000), Some(120), Some(1700000000)));
+        assert_eq!(save_info(&dir.join("missing")), (String::new(), None, None, None));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

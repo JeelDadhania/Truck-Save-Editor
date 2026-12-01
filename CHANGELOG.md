@@ -4,6 +4,11 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
+- The save list shows proper names: the name you gave a save in the game, or a clear name such as "Autosave · driving 2" and "Quick save", with the money of that save underneath.
+- The time of a save is now the time the game itself saved it, not the time the file was last touched. Other programs and sync tools change files on disk, which made old saves look like "11 min ago". The full date and time fits on its own line, and the tooltip also shows when the file last changed.
+- Each save shows its date and time in your own language and time zone. The header of the open save shows the exact time with seconds, the time zone and its region, and the save list shows its real name there too.
+- New **Show autosaves** checkbox above the save list hides or shows the autosaves. The choice is remembered.
+- Times in the save list read "5 min ago", "3 h ago" and "2 d ago", so "1m" is no longer mistaken for a month.
 
 ## 0.9.5 (2026-11-30)
 - The update pop-up now shows a **What's new** list taken from the release notes, so you can read what changed before updating.

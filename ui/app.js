@@ -33,8 +33,8 @@ const fmt = (n) => Number(n).toLocaleString(I18N.locale || "en-US");
 const ago = (sec) => {
   if (!sec) return "";
   const d = Math.max(0, Date.now() / 1000 - sec);
-  const u = [[86400, "d"], [3600, "h"], [60, "m"]].find(([n]) => d >= n);
-  return u ? `${Math.floor(d / u[0])}${u[1]} ago` : "just now";
+  const u = [[30 * 86400, "mo"], [86400, "d"], [3600, "h"], [60, "min"]].find(([n]) => d >= n);
+  return u ? `${Math.floor(d / u[0])} ${u[1]} ago` : "just now";
 };
 const num = (el) => Math.max(0, Math.round(+el.value) || 0);
 
@@ -97,6 +97,49 @@ const profileLabel = (p) => h("span", { class: "plabel" }, h("b", { class: "pnam
   p.steam && h("span", { title: "Steam Cloud profile: turn off Steam Cloud for the game, or the cloud copy can overwrite your edits" }, steamIcon()),
   p.custom && h("span", { class: "tag" }, "custom"));
 
+// A readable name for a save: the name the player gave it in the game, else a clear name for the folder
+const saveTitle = (s) => {
+  if (s.title) return s.title;
+  const n = s.name;
+  if (n === "autosave") return tr("Autosave");
+  const m = n.match(/^autosave_(drive|job)(?:_(\d+))?$/);
+  if (m) return `${tr("Autosave")} · ${tr(m[1] === "drive" ? "driving" : "job")}${m[2] ? " " + m[2] : ""}`;
+  if (n === "quicksave") return tr("Quick save");
+  return /^\d+$/.test(n) ? `${tr("Save")} ${n}` : n;
+};
+// Date and time of a save in the user's own language and time zone; "full" adds seconds, the zone name and its region
+const tzRegion = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch { return ""; } };
+function fmtWhen(sec, full = false) {
+  if (!sec) return "";
+  try {
+    const f = new Intl.DateTimeFormat(I18N.locale || undefined, full
+      ? { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" }
+      : { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    const text = f.format(new Date(sec * 1000));
+    return full && tzRegion() ? `${text} (${tzRegion().replace(/_/g, " ")})` : text;
+  } catch { return ""; }
+}
+const showAutosaves = () => localStorage.getItem("tse-show-autosaves") !== "0";
+// the "Show autosaves" checkbox, with how many there are
+function autoToggle(p) {
+  const n = p.saves.filter((s) => s.kind === "autosave").length;
+  if (!n) return null;
+  const box = h("input", { type: "checkbox", class: "chk", checked: showAutosaves(), onchange: () => { localStorage.setItem("tse-show-autosaves", box.checked ? "1" : "0"); renderProfiles(); } });
+  return h("label", { class: "inline autosw" }, box, ` ${tr("Show autosaves")} (${n})`);
+}
+function saveRows(p) {
+  const rows = p.saves.filter((s) => s.kind !== "autosave" || showAutosaves() || (cur && cur.dir === s.dir));
+  return rows.map((s) => {
+    const when = s.saved_at || s.modified;
+    const sub = fmtWhen(when);
+    const money = s.money != null && typeof fmtMoney === "function" ? ` · ${fmtMoney(s.money)}` : "";
+    return h("button", { class: "save" + (cur && cur.dir === s.dir ? " on" : ""), title: `${tr("Saved in the game")}: ${fmtWhen(when, true)}${s.modified && Math.abs(s.modified - when) > 120 ? `\n${tr("File last changed")}: ${fmtWhen(s.modified, true)}` : ""}\n${tr("Folder")}: ${s.name}${money}${s.xp != null ? " · XP " + fmt(s.xp) : ""}`, onclick: (e) => openSave(p, s, e.currentTarget) },
+      h("span", { class: "savename" }, saveTitle(s)),
+      h("small", { class: "saveago" }, ago(when)),
+      sub && h("small", { class: "savesub" }, sub));
+  });
+}
+
 function renderProfiles() {
   const list = $("profiles");
   const profiles = profilesCache;
@@ -111,9 +154,12 @@ function renderProfiles() {
     h("div", { class: "sidehead" }, h("h3", {}, "Profile"), h("button", { class: "ghost small", onclick: () => openProfile(sel) }, "Profile settings")),
     h("div", { class: "pickwrap" }, pick, menu),
     h("div", { class: "sidehead" }, h("h3", {}, "Saves"), h("small", {}, String(sel.saves.length))),
+    autoToggle(sel),
     !sel.saves.length && h("div", { class: "nosaves" }, "No saves"),
-    sel.saves.map((s) => h("button", { class: "save" + (cur && cur.dir === s.dir ? " on" : ""), onclick: (e) => openSave(sel, s, e.currentTarget) }, h("span", {}, s.name), h("small", {}, ago(s.modified))))].flat().filter(Boolean));
+saveRows(sel)].flat().filter(Boolean));
 }
+
+addEventListener("load", () => { if (profilesCache.length) renderProfiles(); }); // money needs the settings script, which loads after this one
 
 async function scan() {
   renderFolders();
@@ -131,8 +177,8 @@ async function openSave(p, s, btn) {
     document.querySelectorAll(".save.on").forEach((e) => e.classList.remove("on"));
     btn.classList.add("on");
     show("editor");
-    $("crumb").textContent = `${p.game} · ${p.name}`;
-    $("title").textContent = s.name;
+    $("crumb").textContent = `${p.game} · ${p.name} · ${fmtWhen(s.saved_at || s.modified, true)}`;
+    $("title").textContent = saveTitle(s);
     render();
   } catch (e) {
     if (String(e).startsWith("BSII") && confirm(tr("This save uses the binary format, which the editor cannot read yet.\n\nSwitch the game to readable saves? Close the game first, then save once in the game and open the new save here."))) {
