@@ -15,6 +15,8 @@ use std::path::Path;
 
 const COMPANY: u32 = 6;
 const GARAGE: u32 = 22;
+/// A city's area; its box tells where the middle of the city is.
+const CITY: u32 = 12;
 const NODE_LEN: usize = 56;
 
 /// A point on the map the truck can be put at.
@@ -42,6 +44,8 @@ pub struct Places {
     pub companies: HashMap<(String, String), Point>,
     /// city -> its garage
     pub garages: HashMap<String, Point>,
+    /// city -> middle of its largest area (x east, z south)
+    pub centres: HashMap<String, (f32, f32)>,
 }
 
 /// The game packs short names into a number, base 38.
@@ -81,7 +85,7 @@ fn node_at(b: &[u8], at: usize) -> Option<(u64, Point)> {
 /// An item of the wanted kind that starts at `at`: (kind, city, company).
 fn item_at(b: &[u8], at: usize) -> Option<(u32, String, String)> {
     let kind = word(b, at);
-    if (kind != COMPANY && kind != GARAGE) || long(b, at + 4) == 0 {
+    if (kind != COMPANY && kind != GARAGE && kind != CITY) || long(b, at + 4) == 0 {
         return None;
     }
     if !(0..8).all(|i| {
@@ -112,9 +116,19 @@ pub fn places_in(sectors: &[Vec<u8>]) -> Places {
         }
     }
     let mut out = Places::default();
+    let mut area: HashMap<String, f32> = HashMap::new();
     for b in sectors {
         for at in 20..b.len().saturating_sub(80) {
             let Some((kind, city, company)) = item_at(b, at) else { continue };
+            if kind == CITY {
+                let (x0, z0, x1, z1) = (float(b, at + 12), float(b, at + 20), float(b, at + 32), float(b, at + 40));
+                let size = (x1 - x0) * (z1 - z0);
+                if x1 > x0 && z1 > z0 && x1 - x0 < 30_000.0 && z1 - z0 < 30_000.0 && size > area.get(&city).copied().unwrap_or(0.0) {
+                    area.insert(city.clone(), size);
+                    out.centres.insert(city, ((x0 + x1) / 2.0, (z0 + z1) / 2.0));
+                }
+                continue;
+            }
             let Some(point) = linked(b, at, kind, &nodes) else { continue };
             if kind == COMPANY {
                 out.companies.entry((city, company)).or_insert(point);
@@ -199,7 +213,7 @@ mod tests {
         let Ok(dir) = std::env::var("TSE_GAME_DIR") else { return };
         let t = std::time::Instant::now();
         let places = read_places(Path::new(&dir), "europe").unwrap();
-        println!("{} companies, {} garages in {:.1} s", places.companies.len(), places.garages.len(), t.elapsed().as_secs_f32());
+        println!("{} companies, {} garages, {} city centres in {:.1} s", places.companies.len(), places.garages.len(), places.centres.len(), t.elapsed().as_secs_f32());
         if let Ok(list) = std::env::var("TSE_COMPANIES") {
             let wanted: Vec<(String, String)> = std::fs::read_to_string(list)
                 .unwrap()

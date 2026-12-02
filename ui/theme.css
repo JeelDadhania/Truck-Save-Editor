@@ -466,3 +466,24 @@ button, .tab, .segb, .badge, .tag, .undo, button.ghost, .hbtns button, .row.tigh
 .tpfield { display: grid; gap: 4px; }
 .tpfield span { font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--dim); }
 .tpfield select { width: 100%; }
+
+/* teleport picker */
+.tpbox { max-width: 720px; }
+.citymenu { max-height: 340px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; }
+.citymenu[hidden] { display: none; }
+.citymenu .search { max-width: none; width: calc(100% - 16px); margin: 8px; }
+.citylist { overflow-y: auto; max-height: 280px; }
+.kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+button.kind { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 10px; background: var(--bg); color: var(--ink2); border: 1px solid var(--line2); }
+button.kind .ico { margin: 0; }
+button.kind small { font: 10.5px var(--mono); color: var(--dim); }
+button.kind.city .ico { color: #52c9a0; } button.kind.company .ico { color: #8c9cf0; } button.kind.garage .ico { color: #e8b44f; }
+button.kind:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+button.kind.on, button.kind.on:hover { background: rgba(82, 98, 173, .22); border-color: var(--brand); color: var(--text); }
+.cotiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; max-height: 260px; overflow-y: auto; }
+button.cotile { display: flex; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+button.cotile:hover { background: var(--hover); }
+button.cotile.on, button.cotile.on:hover { border-color: var(--brand); background: rgba(82, 98, 173, .22); }
+.citylist .pitem, .citylist .pitem *, button.kind, button.kind span, button.cotile, button.cotile span:last-child { text-transform: none !important; letter-spacing: 0 !important; font-family: var(--font) !important; }
+button.kind, button.cotile, .citylist .pitem { font-size: 13px !important; font-weight: 500; }
+.citylist .pitem small { font-size: 11px !important; color: var(--dim); font-weight: 400; }

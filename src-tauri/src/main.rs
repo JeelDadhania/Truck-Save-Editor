@@ -319,11 +319,15 @@ fn places(game: &str) -> Result<std::sync::Arc<scsfs::map::Places>, String> {
     Ok(p)
 }
 
-/// A place the truck can be put at; `company` is empty for a garage.
+/// A place the truck can be put at.
 #[derive(Serialize)]
 struct Place {
     city: String,
+    /// "city", "company" or "garage"
+    kind: &'static str,
+    /// the company's key and proper name; empty otherwise
     company: String,
+    name: String,
     placement: String,
 }
 
@@ -350,11 +354,24 @@ async fn teleport_info(dir: String, game: String) -> Result<TeleportInfo, String
     let mut found: Vec<Place> = save
         .garage_list()
         .into_iter()
-        .filter_map(|city| map.garages.get(&city).map(|p| Place { placement: p.placement(), city, company: String::new() }))
+        .filter_map(|city| map.garages.get(&city).map(|p| Place { placement: p.placement(), city, kind: "garage", company: String::new(), name: String::new() }))
         .collect();
-    found.extend(save.company_list().into_iter().filter_map(|(city, company)| {
-        map.companies.get(&(city.clone(), company.clone())).map(|p| Place { placement: p.placement(), city, company })
+    let companies = save.company_list();
+    found.extend(companies.iter().filter_map(|key| {
+        map.companies.get(key).map(|p| Place { placement: p.placement(), city: key.0.clone(), kind: "company", name: saveedit::company_display(&key.1), company: key.1.clone() })
     }));
+    // "the city" itself: the garage or company yard nearest to the middle of the city
+    let mut nearest: std::collections::HashMap<&str, (f32, &scsfs::map::Point)> = Default::default();
+    let garages = map.garages.iter().map(|(city, p)| (city.as_str(), p));
+    let yards = companies.iter().filter_map(|key| map.companies.get(key).map(|p| (key.0.as_str(), p)));
+    for (city, p) in garages.chain(yards) {
+        let Some((x, z)) = map.centres.get(city) else { continue };
+        let distance = (p.x - x).hypot(p.z - z);
+        if nearest.get(city).is_none_or(|(d, _)| distance < *d) {
+            nearest.insert(city, (distance, p));
+        }
+    }
+    found.extend(nearest.into_iter().map(|(city, (_, p))| Place { placement: p.placement(), city: city.to_string(), kind: "city", company: String::new(), name: String::new() }));
     Ok(TeleportInfo { state, places: found, map_error: String::new() })
 }
 
@@ -698,8 +715,8 @@ mod tests {
     fn teleport_places_if_provided() {
         let Ok(dir) = std::env::var("TSE_REAL_SAVE") else { return };
         let info = tauri::async_runtime::block_on(teleport_info(dir, "ETS2".into())).unwrap();
-        let garages = info.places.iter().filter(|p| p.company.is_empty()).count();
-        println!("{} garages, {} companies, error: '{}'", garages, info.places.len() - garages, info.map_error);
+        let count = |k: &str| info.places.iter().filter(|p| p.kind == k).count();
+        println!("{} garages, {} companies, {} cities, error: '{}'", count("garage"), count("company"), count("city"), info.map_error);
         let sample = info.places.iter().find(|p| p.city == "hannover" && p.company == "scania_dlr").map(|p| p.placement.clone());
         println!("hannover scania_dlr: {sample:?}");
     }

@@ -5,7 +5,7 @@ When you work on something, add a line under **Unreleased**. `npm run release pa
 
 ## Unreleased
 - Updates are noticed while the program is open: it looks at start, then every 10 minutes and when you come back to the window, so you no longer have to close and reopen it.
-- New **Teleport** tab: choose a city, then a company or its garage, and your truck is put there. The places are read from your installed game, including your map DLCs. Or ask the game for its free quick travel when the save loads. Not possible during a job or with a trailer attached.
+- New **Teleport** tab: search for a city (with its flag), then choose the city itself, one of its companies or its garage, and your truck is put there. The places are read from your installed game, including your map DLCs. Or ask the game for its free quick travel when the save loads. Not possible during a job or with a trailer attached.
 - Cities tab: new buttons to **unlock all truck dealers** and **all recruitment agencies**, so you do not have to drive to each one. Nothing changes until you press Save changes. The game still opens online buying only after you have bought five trucks.
 
 ## 0.9.6 (2026-12-01)

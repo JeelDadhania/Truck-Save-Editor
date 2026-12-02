@@ -17,7 +17,8 @@ pub(crate) fn cargo_display(id: &str) -> String {
     T.get_or_init(|| table(include_str!("../data/cargo_names.csv"))).get(key).map_or_else(|| title_case(key), |v| v.to_string())
 }
 
-fn company_display(key: &str) -> String {
+/// A company's proper name ("cont_port" -> "Container port")
+pub fn company_display(key: &str) -> String {
     static T: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     T.get_or_init(|| table(include_str!("../data/company_names.csv"))).get(key).map_or_else(|| title_case(key), |v| v.to_string())
 }

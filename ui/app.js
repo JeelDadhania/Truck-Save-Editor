@@ -528,44 +528,79 @@ function teleportTab() {
   // show the tab at once; reading the map the first time takes a few seconds
   const box = h("div", {}, h("p", { class: "dim loading" }, "Reading the map from your game…"));
   const dir = cur.dir;
-  invoke("teleport_info", { dir, game: cur.game }).then((info) => { if (cur && cur.dir === dir) fillTeleport(box, info); })
+  Promise.all([invoke("teleport_info", { dir, game: cur.game }), invoke("get_cities", { dir, game: cur.game }).catch(() => [])])
+    .then(([info, cities]) => { if (cur && cur.dir === dir) fillTeleport(box, info, new Map(cities.map((c) => [c.id, c.country]))); })
     .catch((e) => box.replaceChildren(h("p", { class: "explain warn" }, String(e))));
   return box;
 }
-let tpCity = "", tpWhere = "";
-function fillTeleport(box, { state, places, map_error }) {
-  const cityName = (id) => cityNm(id, id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
-  const placeName = (p) => (p.company ? companyNm(p.company, p.company.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())) : tr("Garage"));
+let tpCity = "", tpKind = "city", tpCompany = "";
+const TP_KINDS = [["city", "pin", "City"], ["company", "box", "Company"], ["garage", "garage", "Garage"]];
+function fillTeleport(box, { state, places, map_error }, countries) {
+  const pretty = (id) => id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  const cityName = (id) => cityNm(id, pretty(id));
+  const companyName = (p) => companyNm(p.company, p.name);
   const cities = [...new Set(places.map((p) => p.city))].sort((a, b) => cityName(a).localeCompare(cityName(b)));
   if (!cities.includes(tpCity)) tpCity = cities.includes(cur.data.overview.hq_city) ? cur.data.overview.hq_city : cities[0] || "";
+  const flag = (city) => (countries.get(city) ? flagIcon(countries.get(city)) : ic("pin", 15));
+
+  // city picker: a button that opens a searchable list with the country flag in front of every city
+  const cityPick = () => {
+    const menu = h("div", { class: "pmenu citymenu", hidden: true });
+    const list = h("div", { class: "citylist" });
+    const search = h("input", { type: "search", class: "search", placeholder: "Search city or country", oninput: () => fill() });
+    const fill = () => {
+      const f = search.value.trim().toLowerCase();
+      list.replaceChildren(...cities.filter((c) => !f || cityName(c).toLowerCase().includes(f) || countryName(countries.get(c) || "").toLowerCase().includes(f)).map((c) =>
+        h("button", { class: "pitem" + (c === tpCity ? " on" : ""), onclick: () => { tpCity = c; tpCompany = ""; draw(); } },
+          h("span", { class: "plabel" }, flag(c), h("span", {}, cityName(c))), h("small", {}, countries.get(c) ? countryName(countries.get(c)) : ""))));
+    };
+    menu.addEventListener("click", (e) => e.stopPropagation());
+    menu.append(search, list);
+    const open = h("button", { class: "pick", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) { fill(); search.focus(); } } },
+      h("span", { class: "plabel" }, flag(tpCity), h("b", { class: "pname" }, cityName(tpCity)), h("small", { class: "dim" }, countries.get(tpCity) ? countryName(countries.get(tpCity)) : "")), h("span", { class: "chev" }, "▾"));
+    document.addEventListener("click", () => (menu.hidden = true));
+    return h("div", { class: "pickwrap" }, open, menu);
+  };
+
   const draw = () => {
-    const here = places.filter((p) => p.city === tpCity).sort((a, b) => (a.company ? 1 : 0) - (b.company ? 1 : 0) || placeName(a).localeCompare(placeName(b)));
-    if (!here.some((p) => p.company === tpWhere)) tpWhere = here[0]?.company ?? "";
-    const target = here.find((p) => p.company === tpWhere);
+    const here = places.filter((p) => p.city === tpCity);
+    const of = (kind) => here.filter((p) => p.kind === kind);
+    const companies = of("company").sort((a, b) => companyName(a).localeCompare(companyName(b)));
+    if (!of(tpKind).length) tpKind = TP_KINDS.find(([k]) => of(k).length)?.[0] || "city";
+    if (!companies.some((p) => p.company === tpCompany)) tpCompany = companies[0]?.company || "";
+    const target = tpKind === "company" ? companies.find((p) => p.company === tpCompany) : of(tpKind)[0];
+    const what = (p) => (p.kind === "company" ? companyName(p) : p.kind === "garage" ? tr("Garage") : tr("City"));
     const moved = pending.get("move_truck")?.placement, quick = pending.has("quick_travel");
-    const queued = !!moved;
+    const queuedPlace = moved ? places.find((p) => p.placement === moved && p.kind === tpKind) || places.find((p) => p.placement === moved) : null;
     const blocked = state.blocked || (state.trailer_attached ? "A trailer is attached. Drop it in the game and save first." : "");
-    const citySel = h("select", { onchange: () => { tpCity = citySel.value; draw(); } }, cities.map((c) => h("option", { value: c, selected: c === tpCity }, cityName(c))));
-    const whereSel = h("select", { onchange: () => { tpWhere = whereSel.value; draw(); } }, here.map((p) => h("option", { value: p.company, selected: p.company === tpWhere }, placeName(p))));
-    const go = h("button", { disabled: !queued && (!!blocked || !target), title: blocked, onclick: () => {
+
+    const kinds = h("div", { class: "kinds" }, TP_KINDS.map(([k, icon, label]) =>
+      h("button", { class: "kind " + k + (k === tpKind ? " on" : ""), disabled: !of(k).length, title: of(k).length ? "" : "Not available in this city", onclick: () => { tpKind = k; draw(); } },
+        ic(icon, 20), h("span", {}, label), k === "company" ? h("small", {}, String(of(k).length)) : null)));
+    const detail = tpKind === "company"
+      ? h("div", { class: "cotiles" }, companies.map((p) => h("button", { class: "cotile" + (p.company === tpCompany ? " on" : ""), onclick: () => { tpCompany = p.company; draw(); } }, brandTile(companyName(p), 30), h("span", {}, companyName(p)))))
+      : h("p", { class: "dim" }, tpKind === "garage" ? "Puts your truck at the garage of this city." : "Puts your truck at the yard nearest to the middle of this city.");
+
+    const go = h("button", { disabled: !!blocked || !target, title: blocked, onclick: () => {
       unqueue("quick_travel"); queue("move_truck", { do: "move_truck", placement: target.placement }); toast("Will teleport when you save"); draw();
-    } }, ic("flag", 14), "Teleport here");
-    const undo = queued ? h("button", { class: "ghost", onclick: () => { unqueue("move_truck"); draw(); } }, "Undo") : null;
-    const queuedPlace = queued ? places.find((p) => p.placement === moved) : null;
+    } }, ic("flag", 14), target ? `${tr("Teleport to")} ${tpKind === "company" ? companyName(target) : tpKind === "garage" ? tr("the garage") : cityName(tpCity)}` : tr("Teleport here"));
+    const undo = moved ? h("button", { class: "ghost", onclick: () => { unqueue("move_truck"); draw(); } }, "Undo") : null;
     const quickBtn = h("button", { class: "ghost", disabled: !!state.blocked || (!quick && (!state.can_quick_travel || state.quick_travel_asked)), onclick: () => {
       if (quick) unqueue("quick_travel"); else { unqueue("move_truck"); queue("quick_travel", { do: "quick_travel" }); toast("Quick travel will be asked for when you save"); }
       draw();
     } }, quick ? "Undo" : state.quick_travel_asked ? "Already asked for" : "Ask for quick travel");
+
     box.replaceChildren(...[
       blocked && h("p", { class: "explain warn" }, blocked),
       map_error ? h("p", { class: "explain warn" }, map_error) : h("div", { class: "unlockbox tpbox" },
-        h("div", { class: "dlabel" }, "Teleport to a company or garage"),
-        h("label", { class: "tpfield" }, h("span", {}, "City"), citySel),
-        h("label", { class: "tpfield" }, h("span", {}, "Company or garage"), whereSel),
+        h("div", { class: "dlabel" }, "Teleport"),
+        h("div", { class: "tpfield" }, h("span", {}, "City"), cityPick()),
+        h("div", { class: "tpfield" }, h("span", {}, "Where in the city"), kinds),
+        detail,
         h("div", { class: "row tight" }, go, undo),
-        queuedPlace && h("small", { class: "pendingnote" }, `${tr("Will move to")} ${placeName(queuedPlace)}, ${cityName(queuedPlace.city)} · ${tr("not saved yet")}`),
+        queuedPlace && h("small", { class: "pendingnote" }, `${tr("Will move to")} ${what(queuedPlace)}, ${cityName(queuedPlace.city)} · ${tr("not saved yet")}`),
         h("small", { class: "dim" }, "Read from your installed game. Try it on a copy of your save first.")),
-      h("div", { class: "unlockbox" },
+      h("div", { class: "unlockbox tpbox" },
         h("div", { class: "dlabel" }, "Or let the game ask you"),
         h("div", { class: "unlockrow" }, h("small", { class: "dim" }, "Free quick travel when this save loads: you pick a visited city in the game."), quickBtn))].filter(Boolean));
   };
