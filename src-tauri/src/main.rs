@@ -286,70 +286,76 @@ fn load(dir: &str) -> Result<Save, String> {
     Ok(Save(sii::read(&bytes)?))
 }
 
-/// Where the truck stands in another save of the same profile.
+/// The installed game's folder, looked for in every Steam library.
+fn game_dir(game: &str) -> Option<PathBuf> {
+    let folder = GAMES.iter().find(|g| g.0 == game)?.1;
+    let mut libraries: Vec<PathBuf> = vec![];
+    for var in ["ProgramFiles(x86)", "ProgramFiles"] {
+        if let Some(base) = std::env::var_os(var) {
+            libraries.push(PathBuf::from(base).join("Steam"));
+        }
+    }
+    for steam in libraries.clone() {
+        let list = fs::read_to_string(steam.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
+        libraries.extend(list.lines().filter_map(|l| l.trim().strip_prefix("\"path\"")).map(|v| PathBuf::from(v.trim().trim_matches('"').replace("\\\\", "\\"))));
+    }
+    libraries.into_iter().map(|l| l.join("steamapps").join("common").join(folder)).find(|p| p.join("base_map.scs").is_file())
+}
+
+/// Map places per game, read once per run of the program.
+static PLACES: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<scsfs::map::Places>>>> = std::sync::Mutex::new(None);
+
+fn places(game: &str) -> Result<std::sync::Arc<scsfs::map::Places>, String> {
+    let mut cache = PLACES.lock().map_err(|_| "the map reader stopped".to_string())?;
+    let cache = cache.get_or_insert_with(Default::default);
+    if let Some(p) = cache.get(game) {
+        return Ok(p.clone());
+    }
+    let dir = game_dir(game).ok_or("The game was not found on this computer. Teleporting to a company needs the game installed through Steam.")?;
+    let map = if game == "ATS" { "usa" } else { "europe" };
+    let p = std::sync::Arc::new(scsfs::map::read_places(&dir, map)?);
+    log("INFO", &format!("read the {game} map: {} companies, {} garages", p.companies.len(), p.garages.len()));
+    cache.insert(game.to_string(), p.clone());
+    Ok(p)
+}
+
+/// A place the truck can be put at; `company` is empty for a garage.
 #[derive(Serialize)]
-struct Spot {
-    name: String,
-    title: String,
-    saved_at: u64,
+struct Place {
+    city: String,
+    company: String,
     placement: String,
 }
 
 #[derive(Serialize)]
 struct TeleportInfo {
     state: saveedit::Teleport,
-    spots: Vec<Spot>,
+    places: Vec<Place>,
+    /// why there are no places, empty when the map was read
+    map_error: String,
 }
 
-/// Truck positions already read, by save folder, with the file time they were read at.
-static SPOT_CACHE: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, (u64, Option<String>)>>> = std::sync::Mutex::new(None);
-
-/// Where the truck stands in a save. Unpacking a save is slow, so an unchanged file is read only once.
-fn truck_position(dir: &Path) -> Option<String> {
-    let changed = secs(&dir.join("game.sii"));
-    if let Some((at, pos)) = SPOT_CACHE.lock().ok()?.get_or_insert_with(Default::default).get(dir) {
-        if *at == changed {
-            return pos.clone();
-        }
-    }
-    let pos = load(&dir.to_string_lossy()).ok().and_then(|s| s.teleport_state().placement);
-    SPOT_CACHE.lock().ok()?.get_or_insert_with(Default::default).insert(dir.to_path_buf(), (changed, pos.clone()));
-    pos
-}
-
-/// The teleport state of one save, and the positions found in the profile's other saves.
+/// The teleport state of a save, and every company and garage of the save that the map shows.
 #[tauri::command]
-async fn teleport_info(dir: String) -> Result<TeleportInfo, String> {
-    let here = PathBuf::from(&dir);
-    let others: Vec<fs::DirEntry> = here
-        .parent()
-        .and_then(|p| fs::read_dir(p).ok())
+async fn teleport_info(dir: String, game: String) -> Result<TeleportInfo, String> {
+    let save = load(&dir)?;
+    let state = save.teleport_state();
+    let map = match places(&game) {
+        Ok(m) => m,
+        Err(map_error) => {
+            log("ERROR", &format!("map: {map_error}"));
+            return Ok(TeleportInfo { state, places: vec![], map_error });
+        }
+    };
+    let mut found: Vec<Place> = save
+        .garage_list()
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path() != here && e.path().join("game.sii").is_file())
+        .filter_map(|city| map.garages.get(&city).map(|p| Place { placement: p.placement(), city, company: String::new() }))
         .collect();
-    // the open save and all the others are read at the same time, one thread each
-    let (state, mut spots) = std::thread::scope(|scope| {
-        let jobs: Vec<_> = others
-            .iter()
-            .map(|e| {
-                scope.spawn(move || {
-                    let name: String = e.file_name().to_string_lossy().into();
-                    let placement = truck_position(&e.path())?;
-                    let (title, _, _, file_time) = save_info(&e.path());
-                    let saved_at = file_time.filter(|t| *t > 0).map_or_else(|| secs(&e.path().join("game.sii")), |t| t as u64);
-                    Some(Spot { name, title, saved_at, placement })
-                })
-            })
-            .collect();
-        let state = load(&dir).map(|s| s.teleport_state());
-        let spots: Vec<Spot> = jobs.into_iter().filter_map(|j| j.join().ok().flatten()).collect();
-        (state, spots)
-    });
-    let state = state?;
-    spots.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
-    Ok(TeleportInfo { state, spots })
+    found.extend(save.company_list().into_iter().filter_map(|(city, company)| {
+        map.companies.get(&(city.clone(), company.clone())).map(|p| Place { placement: p.placement(), city, company })
+    }));
+    Ok(TeleportInfo { state, places: found, map_error: String::new() })
 }
 
 #[tauri::command]
@@ -687,15 +693,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// Runs only when TSE_REAL_SAVE points at a save folder; prints how long the Teleport tab takes.
+    /// Runs only when TSE_REAL_SAVE points at a save folder and the game is installed.
     #[test]
-    fn teleport_timing_if_provided() {
+    fn teleport_places_if_provided() {
         let Ok(dir) = std::env::var("TSE_REAL_SAVE") else { return };
-        for round in ["first", "again"] {
-            let t = std::time::Instant::now();
-            let info = tauri::async_runtime::block_on(teleport_info(dir.clone())).unwrap();
-            println!("{round}: {} spots in {} ms", info.spots.len(), t.elapsed().as_millis());
-        }
+        let info = tauri::async_runtime::block_on(teleport_info(dir, "ETS2".into())).unwrap();
+        let garages = info.places.iter().filter(|p| p.company.is_empty()).count();
+        println!("{} garages, {} companies, error: '{}'", garages, info.places.len() - garages, info.map_error);
+        let sample = info.places.iter().find(|p| p.city == "hannover" && p.company == "scania_dlr").map(|p| p.placement.clone());
+        println!("hannover scania_dlr: {sample:?}");
     }
 
     #[test]

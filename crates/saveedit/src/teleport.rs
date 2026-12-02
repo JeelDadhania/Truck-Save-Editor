@@ -70,6 +70,22 @@ impl Save {
         t
     }
 
+    /// The companies of this save as (city, company), from its `company.volatile.<company>.<city>` blocks.
+    pub fn company_list(&self) -> Vec<(String, String)> {
+        self.0
+            .units
+            .iter()
+            .filter(|u| u.class == "company")
+            .filter_map(|u| u.name.strip_prefix("company.volatile.")?.split_once('.'))
+            .map(|(company, city)| (city.to_string(), company.to_string()))
+            .collect()
+    }
+
+    /// Cities that have a garage block in this save.
+    pub fn garage_list(&self) -> Vec<String> {
+        self.0.units.iter().filter(|u| u.class == "garage").filter_map(|u| u.name.strip_prefix("garage.").map(String::from)).collect()
+    }
+
     /// Ask the game to show its free quick travel map when this save loads.
     pub fn quick_travel(&mut self) -> Result<()> {
         let state = self.teleport_state();
@@ -141,6 +157,13 @@ player_vehicles : pv {
 
     fn save(text: &str) -> Save {
         Save(sii::parse(text).unwrap())
+    }
+
+    #[test]
+    fn lists_companies_and_garages() {
+        let s = save(&S.replace("player_vehicles : pv {", "company : company.volatile.bcp.berlin {\n}\ngarage : garage.berlin {\n}\nplayer_vehicles : pv {"));
+        assert_eq!(s.company_list(), vec![("berlin".to_string(), "bcp".to_string())]);
+        assert_eq!(s.garage_list(), vec!["berlin".to_string()]);
     }
 
     #[test]

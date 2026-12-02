@@ -4,9 +4,8 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
-- The Teleport tab opens much faster: your other saves are read at the same time and remembered, and the tab shows "Reading your saves" while it works.
 - Updates are noticed while the program is open: it looks at start, then every 10 minutes and when you come back to the window, so you no longer have to close and reopen it.
-- New **Teleport** tab. Ask the game for its free quick travel when the save loads, then pick any city you have visited. Or put your truck where it is parked in another save of the same profile, for example at a company, a garage or a service station. It is not possible during a job.
+- New **Teleport** tab: choose a city, then a company or its garage, and your truck is put there. The places are read from your installed game, including your map DLCs. Or ask the game for its free quick travel when the save loads. Not possible during a job or with a trailer attached.
 - Cities tab: new buttons to **unlock all truck dealers** and **all recruitment agencies**, so you do not have to drive to each one. Nothing changes until you press Save changes. The game still opens online buying only after you have bought five trucks.
 
 ## 0.9.6 (2026-12-01)

@@ -525,44 +525,49 @@ function vehicleCard(x) {
 
 // ---- Teleport ----
 function teleportTab() {
-  // show the tab at once; reading the other saves takes a moment
-  const box = h("div", {}, h("p", { class: "dim loading" }, "Reading your saves…"));
+  // show the tab at once; reading the map the first time takes a few seconds
+  const box = h("div", {}, h("p", { class: "dim loading" }, "Reading the map from your game…"));
   const dir = cur.dir;
-  invoke("teleport_info", { dir }).then((info) => { if (cur && cur.dir === dir) fillTeleport(box, info); })
+  invoke("teleport_info", { dir, game: cur.game }).then((info) => { if (cur && cur.dir === dir) fillTeleport(box, info); })
     .catch((e) => box.replaceChildren(h("p", { class: "explain warn" }, String(e))));
   return box;
 }
-function fillTeleport(box, { state, spots }) {
+let tpCity = "", tpWhere = "";
+function fillTeleport(box, { state, places, map_error }) {
+  const cityName = (id) => cityNm(id, id.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()));
+  const placeName = (p) => (p.company ? companyNm(p.company, p.company.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())) : tr("Garage"));
+  const cities = [...new Set(places.map((p) => p.city))].sort((a, b) => cityName(a).localeCompare(cityName(b)));
+  if (!cities.includes(tpCity)) tpCity = cities.includes(cur.data.overview.hq_city) ? cur.data.overview.hq_city : cities[0] || "";
   const draw = () => {
-    const quick = pending.has("quick_travel"), moved = pending.get("move_truck")?.placement;
-    const blocked = state.blocked;
-    const quickBtn = h("button", { class: quick ? "ghost" : "", disabled: !!blocked || (!quick && (!state.can_quick_travel || state.quick_travel_asked)), title: blocked || "", onclick: () => {
+    const here = places.filter((p) => p.city === tpCity).sort((a, b) => (a.company ? 1 : 0) - (b.company ? 1 : 0) || placeName(a).localeCompare(placeName(b)));
+    if (!here.some((p) => p.company === tpWhere)) tpWhere = here[0]?.company ?? "";
+    const target = here.find((p) => p.company === tpWhere);
+    const moved = pending.get("move_truck")?.placement, quick = pending.has("quick_travel");
+    const queued = !!moved;
+    const blocked = state.blocked || (state.trailer_attached ? "A trailer is attached. Drop it in the game and save first." : "");
+    const citySel = h("select", { onchange: () => { tpCity = citySel.value; draw(); } }, cities.map((c) => h("option", { value: c, selected: c === tpCity }, cityName(c))));
+    const whereSel = h("select", { onchange: () => { tpWhere = whereSel.value; draw(); } }, here.map((p) => h("option", { value: p.company, selected: p.company === tpWhere }, placeName(p))));
+    const go = h("button", { disabled: !queued && (!!blocked || !target), title: blocked, onclick: () => {
+      unqueue("quick_travel"); queue("move_truck", { do: "move_truck", placement: target.placement }); toast("Will teleport when you save"); draw();
+    } }, ic("flag", 14), "Teleport here");
+    const undo = queued ? h("button", { class: "ghost", onclick: () => { unqueue("move_truck"); draw(); } }, "Undo") : null;
+    const queuedPlace = queued ? places.find((p) => p.placement === moved) : null;
+    const quickBtn = h("button", { class: "ghost", disabled: !!state.blocked || (!quick && (!state.can_quick_travel || state.quick_travel_asked)), onclick: () => {
       if (quick) unqueue("quick_travel"); else { unqueue("move_truck"); queue("quick_travel", { do: "quick_travel" }); toast("Quick travel will be asked for when you save"); }
       draw();
     } }, quick ? "Undo" : state.quick_travel_asked ? "Already asked for" : "Ask for quick travel");
-    const rows = spots.map((s) => {
-      const here = s.placement === state.placement, queued = moved === s.placement;
-      const why = blocked || (state.trailer_attached ? "A trailer is attached. Drop it in the game and save first." : here ? "The truck is already there" : "");
-      return h("tr", { class: queued ? "changed" : "" },
-        h("td", { class: "name" }, saveTitle(s)),
-        h("td", { class: "dim" }, fmtWhen(s.saved_at)),
-        h("td", {}, h("button", { class: queued ? "ghost small" : "small", disabled: !queued && !!why, title: why, onclick: () => {
-          if (queued) unqueue("move_truck"); else { unqueue("quick_travel"); queue("move_truck", { do: "move_truck", placement: s.placement }); toast("Will teleport when you save"); }
-          draw();
-        } }, queued ? "Undo" : "Teleport here")));
-    });
     box.replaceChildren(...[
       blocked && h("p", { class: "explain warn" }, blocked),
+      map_error ? h("p", { class: "explain warn" }, map_error) : h("div", { class: "unlockbox tpbox" },
+        h("div", { class: "dlabel" }, "Teleport to a company or garage"),
+        h("label", { class: "tpfield" }, h("span", {}, "City"), citySel),
+        h("label", { class: "tpfield" }, h("span", {}, "Company or garage"), whereSel),
+        h("div", { class: "row tight" }, go, undo),
+        queuedPlace && h("small", { class: "pendingnote" }, `${tr("Will move to")} ${placeName(queuedPlace)}, ${cityName(queuedPlace.city)} · ${tr("not saved yet")}`),
+        h("small", { class: "dim" }, "Read from your installed game. Try it on a copy of your save first.")),
       h("div", { class: "unlockbox" },
-        h("div", { class: "dlabel" }, "Any city: the game's quick travel"),
-        h("div", { class: "unlockrow" },
-          h("div", {}, h("b", {}, "Free quick travel when this save loads"), h("small", { class: "dim block" }, "The game shows its map and you pick any city you have visited. It costs nothing.")),
-          quickBtn),
-        h("small", { class: "dim" }, "To have every city on that map, press Visit all on the Cities tab as well.")),
-      h("h3", {}, "A company, garage or service station: where another save is parked"),
-      h("p", { class: "explain" }, "In the game, park exactly where you want to come back to and make a save with a clear name, such as \"Calais port\". It then shows here."),
-      state.trailer_attached && !blocked && h("p", { class: "explain warn" }, "A trailer is attached. Drop it in the game and save first."),
-      spots.length ? h("table", {}, h("tbody", {}, rows)) : h("p", { class: "dim" }, "No other save of this profile has a truck position.")].filter(Boolean));
+        h("div", { class: "dlabel" }, "Or let the game ask you"),
+        h("div", { class: "unlockrow" }, h("small", { class: "dim" }, "Free quick travel when this save loads: you pick a visited city in the game."), quickBtn))].filter(Boolean));
   };
   draw();
 }

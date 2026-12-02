@@ -17,3 +17,4 @@ base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 sii = { path = "../crates/sii" }
 saveedit = { path = "../crates/saveedit" }
+scsfs = { path = "../crates/scsfs" }
