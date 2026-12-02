@@ -838,9 +838,25 @@ function offerUpdate(v, preview = false, notes = "") {
   if (!preview && localStorage.getItem("tse-skip") !== v) setTimeout(openIt, 1500);
   if (preview) openIt();
 }
+const UPDATE_EVERY = 10 * 60 * 1000, UPDATE_GAP = 2 * 60 * 1000;
+let lastLook = 0, offeredVersion = null;
+async function lookForUpdate() {
+  if (JSON.parse(localStorage.getItem("tse-settings") || "{}").autoCheck === false) return;
+  if (Date.now() - lastLook < UPDATE_GAP) return; // switching windows must not ask GitHub again and again
+  lastLook = Date.now();
+  try {
+    const u = await rawInvoke("check_update");
+    if (u && u.version !== offeredVersion) { offeredVersion = u.version; offerUpdate(u.version, false, u.notes); }
+  } catch { /* offline, or no release published yet: try again later */ }
+}
+
 if (!window.__TAURI__.mock) {
   window.__TAURI__.app?.getVersion().then((v) => ($("ver").textContent = "v" + v));
-  (JSON.parse(localStorage.getItem("tse-settings") || "{}").autoCheck === false ? Promise.resolve(null) : invoke("check_update")).then((u) => { if (u) offerUpdate(u.version, false, u.notes); }).catch(() => {}); // offline, or no release published yet
+  // look at start, then every few minutes and when the window is used again, so a release that appears while
+  // the program is open is not missed until the next start
+  lookForUpdate();
+  setInterval(lookForUpdate, UPDATE_EVERY);
+  addEventListener("focus", lookForUpdate);
 } else if (new URLSearchParams(location.search).get("update")) {
   // preview of the update flow with sample data
   setTimeout(() => { $("ver").textContent = "v0.9.1"; offerUpdate(new URLSearchParams(location.search).get("update"), false, SAMPLE_NOTES); }, 300);
