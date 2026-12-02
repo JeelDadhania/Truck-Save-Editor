@@ -286,6 +286,45 @@ fn load(dir: &str) -> Result<Save, String> {
     Ok(Save(sii::read(&bytes)?))
 }
 
+/// Where the truck stands in another save of the same profile.
+#[derive(Serialize)]
+struct Spot {
+    name: String,
+    title: String,
+    saved_at: u64,
+    placement: String,
+}
+
+#[derive(Serialize)]
+struct TeleportInfo {
+    state: saveedit::Teleport,
+    spots: Vec<Spot>,
+}
+
+/// The teleport state of one save, and the positions found in the profile's other saves.
+#[tauri::command]
+async fn teleport_info(dir: String) -> Result<TeleportInfo, String> {
+    let state = load(&dir)?.teleport_state();
+    let here = PathBuf::from(&dir);
+    let mut spots: Vec<Spot> = here
+        .parent()
+        .and_then(|p| fs::read_dir(p).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path() != here && e.path().join("game.sii").is_file())
+        .filter_map(|e| {
+            let name: String = e.file_name().to_string_lossy().into();
+            let placement = load(&e.path().to_string_lossy()).ok()?.teleport_state().placement?;
+            let (title, _, _, file_time) = save_info(&e.path());
+            let saved_at = file_time.filter(|t| *t > 0).map_or_else(|| secs(&e.path().join("game.sii")), |t| t as u64);
+            Some(Spot { name, title, saved_at, placement })
+        })
+        .collect();
+    spots.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
+    Ok(TeleportInfo { state, spots })
+}
+
 #[tauri::command]
 fn load_save(dir: String) -> Result<Everything, String> {
     let r = (|| -> Result<Everything, String> {
@@ -587,7 +626,7 @@ fn main() {
         })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug, teleport_info])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

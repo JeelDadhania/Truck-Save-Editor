@@ -225,6 +225,42 @@ impl Save {
         Ok(())
     }
 
+    /// Every city this save knows: where it has companies or garages, plus the ones already visited.
+    pub(crate) fn save_cities(&self) -> Vec<String> {
+        let mut cities: std::collections::BTreeSet<String> = self
+            .0
+            .units
+            .iter()
+            .filter(|u| u.class == "company" || u.class == "garage")
+            .filter_map(|u| u.name.rsplit('.').next())
+            .filter(|c| !c.is_empty())
+            .map(String::from)
+            .collect();
+        if let Ok(eco) = self.economy() {
+            cities.extend(eco.array("visited_cities").into_iter().map(String::from));
+        }
+        cities.into_iter().collect()
+    }
+
+    /// Mark truck dealers and/or recruitment agencies as discovered in every city, keeping the ones already found.
+    pub fn unlock_places(&mut self, dealers: bool, recruitment: bool) -> Result<()> {
+        let cities = self.save_cities();
+        if cities.is_empty() {
+            return Err("this save lists no cities".into());
+        }
+        let eco = self.economy_mut()?;
+        for (wanted, key) in [(dealers, "unlocked_dealers"), (recruitment, "unlocked_recruitments")] {
+            if !wanted {
+                continue;
+            }
+            let mut list = array_owned(eco, key);
+            let new: Vec<String> = cities.iter().filter(|c| !list.contains(c)).cloned().collect();
+            list.extend(new);
+            set_array(eco, key, &list);
+        }
+        Ok(())
+    }
+
     pub fn set_visited_all(&mut self, game: &str, visited: bool) -> Result<()> {
         let ids: Vec<String> = city_db().iter().filter(|c| c[3] == game).map(|c| c[0].to_string()).collect();
         self.set_visited(&ids, visited)

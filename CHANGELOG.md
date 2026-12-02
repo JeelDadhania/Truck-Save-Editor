@@ -4,6 +4,8 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
+- New **Teleport** tab. Ask the game for its free quick travel when the save loads, then pick any city you have visited. Or put your truck where it is parked in another save of the same profile, for example at a company, a garage or a service station. It is not possible during a job.
+- Cities tab: new buttons to **unlock all truck dealers** and **all recruitment agencies**, so you do not have to drive to each one. Nothing changes until you press Save changes. The game still opens online buying only after you have bought five trucks.
 
 ## 0.9.6 (2026-12-01)
 - The save list shows proper names: the name you gave a save in the game, or a clear name such as "Autosave · driving 2" and "Quick save", with the money of that save underneath.

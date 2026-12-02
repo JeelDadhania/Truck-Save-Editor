@@ -5,6 +5,8 @@ use sii::{Sii, Unit};
 
 pub mod profile;
 mod views;
+mod teleport;
+pub use teleport::Teleport;
 pub use views::*;
 mod market;
 pub use market::*;
@@ -141,6 +143,10 @@ pub struct Overview {
     pub colors: Vec<Option<String>>,
     /// XP needed for each of the first levels; later levels repeat the last step.
     pub level_steps: Vec<i64>,
+    /// truck dealers and recruitment agencies already discovered, out of the cities this save knows
+    pub dealers_unlocked: usize,
+    pub recruitment_unlocked: usize,
+    pub city_total: usize,
 }
 
 /// A loaded save with typed operations.
@@ -178,6 +184,9 @@ impl Save {
             hq_city: self.player().and_then(|p| p.get("hq_city")).unwrap_or("").to_string(),
             colors: eco.array("user_colors").into_iter().map(color_from_text).collect(),
             level_steps: level_steps(self.game_tag()),
+            dealers_unlocked: eco.array("unlocked_dealers").len(),
+            recruitment_unlocked: eco.array("unlocked_recruitments").len(),
+            city_total: self.save_cities().len(),
         })
     }
 
@@ -303,6 +312,9 @@ pub enum Action {
     SetCurrent { id: String },
     SetVisited { ids: Vec<String>, visited: bool },
     SetVisitedAll { game: String, visited: bool },
+    UnlockPlaces { dealers: bool, recruitment: bool },
+    QuickTravel,
+    MoveTruck { placement: String },
 }
 
 impl Save {
@@ -334,6 +346,9 @@ impl Save {
             Action::SetCurrent { id } => self.set_current(id),
             Action::SetVisited { ids, visited } => self.set_visited(ids, *visited),
             Action::SetVisitedAll { game, visited } => self.set_visited_all(game, *visited),
+            Action::UnlockPlaces { dealers, recruitment } => self.unlock_places(*dealers, *recruitment),
+            Action::QuickTravel => self.quick_travel(),
+            Action::MoveTruck { placement } => self.move_truck(placement),
         }
     }
 }
@@ -556,6 +571,24 @@ driver_ai : _nameless.d1 {
         s.apply(&a).unwrap();
         assert_eq!(s.overview().unwrap().money, 7);
         assert!(serde_json::from_str::<Action>(r#"{"do":"repair_all"}"#).is_ok());
+    }
+
+    #[test]
+    fn unlock_dealers_and_recruitment() {
+        let mut s = save();
+        let total = s.overview().unwrap().city_total;
+        assert!(total >= 2, "the sample save knows at least its garage cities");
+        let a: Action = serde_json::from_str(r#"{"do":"unlock_places","dealers":true,"recruitment":false}"#).unwrap();
+        s.apply(&a).unwrap();
+        let o = s.overview().unwrap();
+        assert_eq!((o.dealers_unlocked, o.recruitment_unlocked), (total, 0));
+        s.unlock_places(false, true).unwrap();
+        s.unlock_places(true, true).unwrap(); // doing it again adds nothing
+        let e = s.0.unit("economy").unwrap();
+        assert_eq!(e.array("unlocked_dealers").len(), total);
+        assert_eq!(e.array("unlocked_recruitments").len(), total);
+        assert_eq!(e.get_i64("unlocked_dealers"), Some(total as i64));
+        assert!(e.array("unlocked_dealers").contains(&"berlin"));
     }
 
     #[test]

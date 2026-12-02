@@ -2,7 +2,7 @@
 if (!window.__TAURI__) {
   const wear = (e, t, c, ch) => ({ engine: e, transmission: t, cabin: c, chassis: ch });
   const db = {
-    overview: { money: 1250000, xp: 48200, loan_limit: 1500000, total_distance: 84210, hq_city: "duisburg", colors: ["#ba3c3c", "#3c82ba", "#ffffff", null, "#2fb36d", null],
+    overview: { dealers_unlocked: 2, recruitment_unlocked: 0, city_total: 23, money: 1250000, xp: 48200, loan_limit: 1500000, total_distance: 84210, hq_city: "duisburg", colors: ["#ba3c3c", "#3c82ba", "#ffffff", null, "#2fb36d", null],
       level_steps: [200, 500, 700, 900, 1000, 1100, 1300, 1600, 1700, 2100, 2300, 2600, 2700, 2900, 3000, 3100, 3400, 3700, 4000, 4300, 4600, 4700, 4900, 5200, 5700, 5900, 6000, 6200, 6600, 6800],
       skills: [["adr", 21], ["long_dist", 4], ["heavy", 3], ["fragile", 5], ["urgent", 2], ["mechanical", 6]] },
     vehicles: [
@@ -70,6 +70,8 @@ if (!window.__TAURI__) {
     is_debug: () => true,
     read_log: () => "TruckWright v0.9.0\nSystem: windows x86_64\n\n2026-11-30 10:12:03 UTC [INFO] started v0.9.0 on windows x86_64\n2026-11-30 10:12:41 UTC [INFO] opened a save: 4 trucks and trailers, 5 garages, 60 drivers\n2026-11-30 10:14:08 UTC [INFO] saved 2 edit(s): SetMoney, RepairPart",
     open_log_folder: () => null,
+    teleport_info: () => ({ state: { blocked: "", can_quick_travel: true, quick_travel_asked: false, placement: "(1, 2, 3) (1; 0, 0, 0)", trailer_attached: false },
+      spots: [{ name: "3", title: "Calais port", saved_at: Date.now() / 1000 - 4000, placement: "(4, 5, 6) (1; 0, 0, 0)" }, { name: "autosave", title: "", saved_at: Date.now() / 1000 - 90000, placement: "(1, 2, 3) (1; 0, 0, 0)" }] }),
     custom_langs: () => [],
     read_custom_lang: () => "{}",
     make_blank_translation: ({ code }) => "C:/Users/me/AppData/Roaming/app/lang/" + code + ".json",
@@ -100,6 +102,7 @@ if (!window.__TAURI__) {
         else if (a.do === "set_cargo_seeds") a.companies.forEach((id) => { const c = db.market.companies.find((x) => x.id === id); c.seeds = a.mode === "reset" ? [] : Array.from({ length: 10 }, (_, k) => db.market.game_time + 180 + k * 120); });
         else if (a.do === "set_job") { const c = db.market.companies.find((x) => x.id === a.company); const cg = db.market.cargos.find((x) => x.id === a.cargo); Object.assign(c.offers[a.slot], { empty: false, target: a.target, target_name: a.target, cargo_id: a.cargo, cargo: cg ? cg.name : a.cargo, urgency: a.urgency, distance: a.distance, minutes_left: a.hours * 60 }); }
         else if (a.do === "paste_paint") { /* sample: nothing to change */ }
+        else if (a.do === "unlock_places") { if (a.dealers) db.overview.dealers_unlocked = db.overview.city_total; if (a.recruitment) db.overview.recruitment_unlocked = db.overview.city_total; }
         else if (a.do === "move_vehicle") { const x = db.vehicles.find((y) => y.id === a.id); const g = db.garages.find((y) => y.id === a.garage); x.garage = g.city; x.garage_id = g.id; }
         else if (a.do === "hire_driver") { const d = db.drivers.find((x) => x.id === a.id); const g = db.garages.find((x) => x.id === a.garage); Object.assign(d, { hired: true, status: "hired", home: g.city }); g.drivers++; }
         else if (a.do === "fire_driver") { const d = db.drivers.find((x) => x.id === a.id); Object.assign(d, { hired: false, status: "pool", home: "", truck: null }); }

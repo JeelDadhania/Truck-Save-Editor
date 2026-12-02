@@ -226,16 +226,16 @@ async function openProfile(p) {
 }
 
 // ---------- tabs ----------
-const TAB_IC = { profile: "user", trucks: "truck", garages: "garage", cities: "pin", drivers: "people", cargo: "box", freight: "route", backups: "backup" };
-const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", cities: "Cities", drivers: "Drivers", cargo: "Cargo market", freight: "Freight market", backups: "Backups" };
+const TAB_IC = { profile: "user", trucks: "truck", garages: "garage", cities: "pin", teleport: "flag", drivers: "people", cargo: "box", freight: "route", backups: "backup" };
+const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", cities: "Cities", teleport: "Teleport", drivers: "Drivers", cargo: "Cargo market", freight: "Freight market", backups: "Backups" };
 
 async function render() {
   onPending = null;
   $("tabs").replaceChildren(
-    ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, ic(TAB_IC[k], 15), label, k === "backups" && newTag()))
+    ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, ic(TAB_IC[k], 15), label, (k === "backups" || k === "teleport") && newTag()))
   );
   const panel = $("panel");
-  panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, cities: citiesTab, drivers: driversTab, cargo: cargoTab, freight: freightTab, backups: backupsTab }[tab]());
+  panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, cities: citiesTab, teleport: teleportTab, drivers: driversTab, cargo: cargoTab, freight: freightTab, backups: backupsTab }[tab]());
 }
 
 function field(label, input, hint) {
@@ -523,6 +523,45 @@ function vehicleCard(x) {
   return card;
 }
 
+// ---- Teleport ----
+async function teleportTab() {
+  const box = h("div", {});
+  const { state, spots } = await invoke("teleport_info", { dir: cur.dir });
+  const draw = () => {
+    const quick = pending.has("quick_travel"), moved = pending.get("move_truck")?.placement;
+    const blocked = state.blocked;
+    const quickBtn = h("button", { class: quick ? "ghost" : "", disabled: !!blocked || (!quick && (!state.can_quick_travel || state.quick_travel_asked)), title: blocked || "", onclick: () => {
+      if (quick) unqueue("quick_travel"); else { unqueue("move_truck"); queue("quick_travel", { do: "quick_travel" }); toast("Quick travel will be asked for when you save"); }
+      draw();
+    } }, quick ? "Undo" : state.quick_travel_asked ? "Already asked for" : "Ask for quick travel");
+    const rows = spots.map((s) => {
+      const here = s.placement === state.placement, queued = moved === s.placement;
+      const why = blocked || (state.trailer_attached ? "A trailer is attached. Drop it in the game and save first." : here ? "The truck is already there" : "");
+      return h("tr", { class: queued ? "changed" : "" },
+        h("td", { class: "name" }, saveTitle(s)),
+        h("td", { class: "dim" }, fmtWhen(s.saved_at)),
+        h("td", {}, h("button", { class: queued ? "ghost small" : "small", disabled: !queued && !!why, title: why, onclick: () => {
+          if (queued) unqueue("move_truck"); else { unqueue("quick_travel"); queue("move_truck", { do: "move_truck", placement: s.placement }); toast("Will teleport when you save"); }
+          draw();
+        } }, queued ? "Undo" : "Teleport here")));
+    });
+    box.replaceChildren(...[
+      blocked && h("p", { class: "explain warn" }, blocked),
+      h("div", { class: "unlockbox" },
+        h("div", { class: "dlabel" }, "Any city: the game's quick travel"),
+        h("div", { class: "unlockrow" },
+          h("div", {}, h("b", {}, "Free quick travel when this save loads"), h("small", { class: "dim block" }, "The game shows its map and you pick any city you have visited. It costs nothing.")),
+          quickBtn),
+        h("small", { class: "dim" }, "To have every city on that map, press Visit all on the Cities tab as well.")),
+      h("h3", {}, "A company, garage or service station: where another save is parked"),
+      h("p", { class: "explain" }, "In the game, park exactly where you want to come back to and make a save with a clear name, such as \"Calais port\". It then shows here."),
+      state.trailer_attached && !blocked && h("p", { class: "explain warn" }, "A trailer is attached. Drop it in the game and save first."),
+      spots.length ? h("table", {}, h("tbody", {}, rows)) : h("p", { class: "dim" }, "No other save of this profile has a truck position.")].filter(Boolean));
+  };
+  draw();
+  return box;
+}
+
 // ---- Cities ----
 let cityView = "visited", cityFilter = "", cityCountry = "", cityLimit = 100;
 const cityEdits = new Map(); // city id -> wanted visited state (only differences from the save)
@@ -534,6 +573,33 @@ function syncCityEdits() {
   if (yes.length) actions.push({ do: "set_visited", ids: yes, visited: true });
   if (no.length) actions.push({ do: "set_visited", ids: no, visited: false });
   if (actions.length) queue("cities", actions); else unqueue("cities");
+}
+
+// Mark truck dealers and recruitment agencies as discovered, so you need not drive to each one
+function unlockPanel() {
+  const o = cur.data.overview;
+  const box = h("div", { class: "unlockbox" });
+  const draw = () => {
+    const row = (key, label, button, have) => {
+      const queued = pending.has("unlock:" + key);
+      const done = have >= o.city_total;
+      const btn = h("button", { class: queued ? "ghost" : "", disabled: !queued && done, title: done && !queued ? "Already discovered in every city" : "", onclick: () => {
+        if (queued) unqueue("unlock:" + key);
+        else { queue("unlock:" + key, { do: "unlock_places", dealers: key === "dealers", recruitment: key === "recruitment" }); toast("Will be unlocked when you save"); }
+        draw();
+      } }, queued ? "Undo" : button);
+      return h("div", { class: "unlockrow" },
+        h("div", {}, h("b", {}, label), h("small", { class: queued ? "pendingnote block" : "dim block" }, `${queued ? o.city_total : Math.min(have, o.city_total)} / ${o.city_total} ${tr("cities")}${queued ? " · " + tr("not saved yet") : ""}`)),
+        btn);
+    };
+    box.replaceChildren(
+      h("div", { class: "dlabel" }, "Dealers and recruitment ", newTag()),
+      row("dealers", "Truck dealers", "Unlock all dealers", o.dealers_unlocked),
+      row("recruitment", "Recruitment agencies", "Unlock all agencies", o.recruitment_unlocked),
+      h("small", { class: "dim" }, "The game still opens online buying only after you have bought five trucks."));
+  };
+  draw();
+  return box;
 }
 
 async function citiesTab() {
@@ -575,6 +641,7 @@ async function citiesTab() {
   visitBtn.disabled = shown().every(eff); unvisitBtn.disabled = !shown().some(eff);
   return h("div", {},
     note("A ticked city counts as visited, which unlocks it on your map. The tool lists every city of the game, not only the ones you have been to."),
+    unlockPanel(),
     h("div", { class: "row" }, segBox, countrySel, search),
     h("div", { class: "row" }, visitBtn, unvisitBtn, info),
     h("table", {}, body));
