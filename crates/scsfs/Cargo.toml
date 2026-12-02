@@ -1,0 +1,10 @@
+[package]
+name = "scsfs"
+version = "0.1.0"
+edition = "2021"
+description = "Read-only access to the files inside the games own .scs archives"
+license = "Apache-2.0"
+
+[dependencies]
+cityhash-102-rs = "0.1"
+flate2 = "1"
