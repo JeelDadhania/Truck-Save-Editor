@@ -415,6 +415,13 @@ struct TeleportInfo {
     map_error: String,
 }
 
+/// Read the map ahead of time, so the Teleport tab does not have to wait for it.
+#[tauri::command]
+async fn warm_map(game: String) {
+    // a missing game is reported by the Teleport tab itself
+    let _ = places(&game);
+}
+
 /// The teleport state of a save, and every company and garage of the save that the map shows.
 #[tauri::command]
 async fn teleport_info(dir: String, game: String) -> Result<TeleportInfo, String> {
@@ -438,7 +445,9 @@ async fn teleport_info(dir: String, game: String) -> Result<TeleportInfo, String
     }));
     // "the city" itself: the garage or company yard nearest to the middle of the city
     let mut nearest: std::collections::HashMap<&str, (f32, &scsfs::map::Point)> = Default::default();
-    let garages = map.garages.iter().map(|(city, p)| (city.as_str(), p));
+    // only this save's garages: the map reader also turns up a few junk entries with nonsense city names
+    let mine: std::collections::HashSet<String> = save.garage_list().into_iter().collect();
+    let garages = map.garages.iter().filter(|(city, _)| mine.contains(*city)).map(|(city, p)| (city.as_str(), p));
     let yards = companies.iter().filter_map(|key| map.companies.get(key).map(|p| (key.0.as_str(), p)));
     for (city, p) in garages.chain(yards) {
         let Some((x, z)) = map.centres.get(city) else { continue };
@@ -752,7 +761,7 @@ fn main() {
         })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug, teleport_info, logos])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug, teleport_info, warm_map, logos])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }
@@ -790,7 +799,11 @@ mod tests {
     #[test]
     fn teleport_places_if_provided() {
         let Ok(dir) = std::env::var("TSE_REAL_SAVE") else { return };
+        let save = load(&dir).unwrap();
+        let known: std::collections::HashSet<String> = save.company_list().into_iter().map(|(city, _)| city).chain(save.garage_list()).collect();
         let info = tauri::async_runtime::block_on(teleport_info(dir, "ETS2".into())).unwrap();
+        let strange: Vec<&String> = info.places.iter().map(|p| &p.city).filter(|c| !known.contains(*c)).collect();
+        assert!(strange.is_empty(), "cities that are not in the save: {strange:?}");
         let count = |k: &str| info.places.iter().filter(|p| p.kind == k).count();
         println!("{} garages, {} companies, {} cities, error: '{}'", count("garage"), count("company"), count("city"), info.map_error);
         let sample = info.places.iter().find(|p| p.city == "hannover" && p.company == "scania_dlr").map(|p| p.placement.clone());

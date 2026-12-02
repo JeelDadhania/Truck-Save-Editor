@@ -108,36 +108,42 @@ fn linked(b: &[u8], at: usize, kind: u32, nodes: &HashMap<u64, Point>) -> Option
 /// Find the places in a set of sector files.
 pub fn places_in(sectors: &[Vec<u8>]) -> Places {
     let mut nodes = HashMap::new();
-    for b in sectors {
-        for at in 0..b.len().saturating_sub(NODE_LEN - 1) {
-            if let Some((id, p)) = node_at(b, at) {
-                nodes.entry(id).or_insert(p);
-            }
-        }
+    let all_nodes = on_all_cores(sectors, |b| (0..b.len().saturating_sub(NODE_LEN - 1)).filter_map(|at| node_at(b, at)).collect());
+    for (id, p) in all_nodes {
+        nodes.entry(id).or_insert(p);
     }
     let mut out = Places::default();
     let mut area: HashMap<String, f32> = HashMap::new();
-    for b in sectors {
-        for at in 20..b.len().saturating_sub(80) {
-            let Some((kind, city, company)) = item_at(b, at) else { continue };
-            if kind == CITY {
-                let (x0, z0, x1, z1) = (float(b, at + 12), float(b, at + 20), float(b, at + 32), float(b, at + 40));
-                let size = (x1 - x0) * (z1 - z0);
-                if x1 > x0 && z1 > z0 && x1 - x0 < 30_000.0 && z1 - z0 < 30_000.0 && size > area.get(&city).copied().unwrap_or(0.0) {
-                    area.insert(city.clone(), size);
-                    out.centres.insert(city, ((x0 + x1) / 2.0, (z0 + z1) / 2.0));
-                }
-                continue;
+    let items = on_all_cores(sectors, |b| (20..b.len().saturating_sub(80)).filter_map(|at| item_at(b, at).map(|item| (b, at, item))).collect());
+    for (b, at, (kind, city, company)) in items {
+        if kind == CITY {
+            let (x0, z0, x1, z1) = (float(b, at + 12), float(b, at + 20), float(b, at + 32), float(b, at + 40));
+            let size = (x1 - x0) * (z1 - z0);
+            if x1 > x0 && z1 > z0 && x1 - x0 < 30_000.0 && z1 - z0 < 30_000.0 && size > area.get(&city).copied().unwrap_or(0.0) {
+                area.insert(city.clone(), size);
+                out.centres.insert(city, ((x0 + x1) / 2.0, (z0 + z1) / 2.0));
             }
-            let Some(point) = linked(b, at, kind, &nodes) else { continue };
-            if kind == COMPANY {
-                out.companies.entry((city, company)).or_insert(point);
-            } else {
-                out.garages.entry(city).or_insert(point);
-            }
+            continue;
+        }
+        let Some(point) = linked(b, at, kind, &nodes) else { continue };
+        if kind == COMPANY {
+            out.companies.entry((city, company)).or_insert(point);
+        } else {
+            out.garages.entry(city).or_insert(point);
         }
     }
     out
+}
+
+/// Run `search` over every sector, spread over the processor's cores; results stay in sector order.
+fn on_all_cores<'a, T: Send>(sectors: &'a [Vec<u8>], search: impl Fn(&'a [u8]) -> Vec<T> + Sync) -> Vec<T> {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let per_core = sectors.len().div_ceil(cores).max(1);
+    let search = &search;
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = sectors.chunks(per_core).map(|part| scope.spawn(move || part.iter().flat_map(|b| search(b)).collect::<Vec<T>>())).collect();
+        workers.into_iter().flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    })
 }
 
 /// Read every sector of the game's map (`europe` or `usa`) from the base map and the map DLCs.

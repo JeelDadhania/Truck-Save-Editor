@@ -171,6 +171,7 @@ async function openSave(p, s, btn) {
   if (pending.size && !confirm(tr("Discard unsaved changes?"))) return;
   try {
     const data = await invoke("load_save", { dir: s.dir });
+    invoke("warm_map", { game: p.game }).catch(() => {});
     cur = { dir: s.dir, game: p.game, profile: p, data };
     marketCache = null;
     clearPending();
