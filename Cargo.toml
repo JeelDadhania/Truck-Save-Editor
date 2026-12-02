@@ -23,3 +23,8 @@ opt-level = 3
 
 [profile.release.package.scsfs]
 opt-level = 3
+
+# the file-name hash is meant to wrap around; checked arithmetic makes it crash on some names
+[profile.dev.package.cityhash-102-rs]
+overflow-checks = false
+opt-level = 3

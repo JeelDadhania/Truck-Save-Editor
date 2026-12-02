@@ -477,7 +477,7 @@ button, .tab, .segb, .badge, .tag, .undo, button.ghost, .hbtns button, .row.tigh
 button.kind { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px 10px; background: var(--bg); color: var(--ink2); border: 1px solid var(--line2); }
 button.kind .ico { margin: 0; }
 button.kind small { font: 10.5px var(--mono); color: var(--dim); }
-button.kind.city .ico { color: #52c9a0; } button.kind.company .ico { color: #8c9cf0; } button.kind.garage .ico { color: #e8b44f; }
+button.kind.k-city .ico { color: #52c9a0; } button.kind.k-company .ico { color: #8c9cf0; } button.kind.k-garage .ico { color: #e8b44f; }
 button.kind:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 button.kind.on, button.kind.on:hover { background: rgba(82, 98, 173, .22); border-color: var(--brand); color: var(--text); }
 .cotiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; max-height: 260px; overflow-y: auto; }
@@ -488,6 +488,15 @@ button.cotile.on, button.cotile.on:hover { border-color: var(--brand); backgroun
 button.kind, button.cotile, .citylist .pitem { font-size: 13px !important; font-weight: 500; }
 .citylist .pitem small { font-size: 11px !important; color: var(--dim); font-weight: 400; }
 
-/* game logos sit on a light chip so dark artwork stays readable */
-.brand-tile.haslogo { width: auto !important; min-width: 56px; padding: 2px 6px; background: #f4f5f9 !important; border-color: #d5d7e2 !important; }
-.brand-tile.haslogo img { max-height: 100%; max-width: 72px; object-fit: contain; display: block; }
+/* game logos: centred in a chip that follows the theme; the one-colour truck marks turn white in dark */
+.brand-tile.haslogo { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 78px !important; padding: 4px 6px; background: rgba(255, 255, 255, .07) !important; border-color: rgba(255, 255, 255, .14) !important; }
+.vband .brand-tile.haslogo { width: 108px !important; height: 42px !important; padding: 4px 10px; }
+.brand-tile.haslogo img { display: block; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; }
+.brand-tile.logo-brand img { width: 100%; height: 100%; object-fit: contain; filter: brightness(0) invert(1); }
+:root[data-theme="light"] .brand-tile.haslogo { background: #fff !important; border-color: #d5d7e2 !important; }
+:root[data-theme="light"] .brand-tile.logo-brand img { filter: none; }
+
+/* the three choices are the same size */
+.kinds { align-items: stretch; }
+button.kind { height: 56px; min-height: 56px; margin: 0 !important; width: 100%; }
+button.kind span { color: var(--text); }

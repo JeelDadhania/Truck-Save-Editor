@@ -247,6 +247,17 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
+    /// Names of every length must hash without crashing (checked arithmetic once did).
+    #[test]
+    fn names_of_any_length_hash() {
+        let mut seen = std::collections::HashSet::new();
+        for n in 0..400 {
+            let name: String = "material_ui_company_small_zzz_".chars().cycle().take(n).collect();
+            seen.insert(key(&name));
+        }
+        assert!(seen.len() > 390);
+    }
+
     /// Runs only when TSE_GAME_DIR points at an installed game.
     #[test]
     fn real_game_if_provided() {

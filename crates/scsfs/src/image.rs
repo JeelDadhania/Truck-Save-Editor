@@ -104,10 +104,12 @@ pub fn to_png(info: Info, data: &[u8]) -> Result<Vec<u8>> {
         }
     };
     done.map_err(|e| e.to_string())?;
+    // logos sit unevenly inside their textures: cut the empty edges so they can be centred
+    let (pixels, w, h) = trim(pixels, w, h);
     let rgba: Vec<u8> = pixels.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8]).collect();
     let mut out = Vec::new();
     {
-        let mut encoder = png::Encoder::new(&mut out, info.width, info.height);
+        let mut encoder = png::Encoder::new(&mut out, w as u32, h as u32);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
@@ -116,9 +118,34 @@ pub fn to_png(info: Info, data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Keep only the box that holds visible pixels (0xAARRGGBB). A fully empty picture stays as it is.
+fn trim(pixels: Vec<u32>, w: usize, h: usize) -> (Vec<u32>, usize, usize) {
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for (i, p) in pixels.iter().enumerate() {
+        if p >> 24 > 8 {
+            let (x, y) = (i % w, i / w);
+            (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
+        }
+    }
+    if right == 0 {
+        return (pixels, w, h);
+    }
+    let kept = (top..bottom).flat_map(|y| pixels[y * w + left..y * w + right].to_vec()).collect();
+    (kept, right - left, bottom - top)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_edges_are_cut() {
+        let mut px = vec![0u32; 12];
+        px[5] = 0xFF00_0000;
+        px[6] = 0xFF00_0001;
+        assert_eq!(trim(px, 4, 3), (vec![0xFF00_0000, 0xFF00_0001], 2, 1));
+        assert_eq!(trim(vec![0; 4], 2, 2).1, 2);
+    }
 
     #[test]
     fn reads_the_description_and_encodes_a_small_picture() {

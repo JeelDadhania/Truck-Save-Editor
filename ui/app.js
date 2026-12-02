@@ -575,7 +575,7 @@ function fillTeleport(box, { state, places, map_error }, countries) {
     const blocked = state.blocked || (state.trailer_attached ? "A trailer is attached. Drop it in the game and save first." : "");
 
     const kinds = h("div", { class: "kinds" }, TP_KINDS.map(([k, icon, label]) =>
-      h("button", { class: "kind " + k + (k === tpKind ? " on" : ""), disabled: !of(k).length, title: of(k).length ? "" : "Not available in this city", onclick: () => { tpKind = k; draw(); } },
+      h("button", { class: "kind k-" + k + (k === tpKind ? " on" : ""), disabled: !of(k).length, title: of(k).length ? "" : "Not available in this city", onclick: () => { tpKind = k; draw(); } },
         ic(icon, 20), h("span", {}, label), k === "company" ? h("small", {}, String(of(k).length)) : null)));
     const detail = tpKind === "company"
       ? h("div", { class: "cotiles" }, companies.map((p) => h("button", { class: "cotile" + (p.company === tpCompany ? " on" : ""), onclick: () => { tpCompany = p.company; draw(); } }, logoTile("company", p.company, companyName(p), 30), h("span", {}, companyName(p)))))

@@ -161,12 +161,12 @@ function flagSelect(items, value, onpick) {
 // A company or truck-brand logo from the player's own game; a lettered tile until it is read, or if there is none.
 const logoCache = new Map(); // "company:bcp" -> data URL, or "" when the game has none
 let logoWaiting = new Map(); // id -> tiles that want it
-function showLogo(tile, url, name) {
+function showLogo(tile, url, name, kind) {
   if (!url) return;
   const img = new Image();
   img.src = url;
   img.alt = name;
-  tile.classList.add("haslogo");
+  tile.classList.add("haslogo", "logo-" + kind);
   tile.replaceChildren(img);
 }
 function fetchLogos() {
@@ -176,7 +176,7 @@ function fetchLogos() {
   invoke("logos", { game: cur?.game || "ETS2", ids }).then((got) => {
     for (const id of ids) {
       logoCache.set(`${cur?.game || "ETS2"}|${id}`, got[id] || "");
-      for (const [tile, name] of want.get(id)) showLogo(tile, got[id], name);
+      for (const [tile, name] of want.get(id)) showLogo(tile, got[id], name, id.split(":")[0]);
     }
   }).catch(() => {}); // no game on this computer: the lettered tiles stay
 }
@@ -184,7 +184,7 @@ function logoTile(kind, key, name, size = 28) {
   const tile = brandTile(name, size);
   if (!key) return tile;
   const id = `${kind}:${key}`, known = logoCache.get(`${cur?.game || "ETS2"}|${id}`);
-  if (known !== undefined) { showLogo(tile, known, name); return tile; }
+  if (known !== undefined) { showLogo(tile, known, name, kind); return tile; }
   if (!logoWaiting.size) setTimeout(fetchLogos, 0);
   if (!logoWaiting.has(id)) logoWaiting.set(id, []);
   logoWaiting.get(id).push([tile, name]);

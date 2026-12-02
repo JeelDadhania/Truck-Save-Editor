@@ -306,7 +306,7 @@ fn game_dir(game: &str) -> Option<PathBuf> {
 static PLACES: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<scsfs::map::Places>>>> = std::sync::Mutex::new(None);
 
 fn places(game: &str) -> Result<std::sync::Arc<scsfs::map::Places>, String> {
-    let mut cache = PLACES.lock().map_err(|_| "the map reader stopped".to_string())?;
+    let mut cache = PLACES.lock().unwrap_or_else(|e| e.into_inner());
     let cache = cache.get_or_insert_with(Default::default);
     if let Some(p) = cache.get(game) {
         return Ok(p.clone());
@@ -343,10 +343,19 @@ fn logo_paths(id: &str) -> Vec<String> {
     }
 }
 
+/// The picture a material file points at: `source : "name.tobj"`, beside it unless it starts with "/".
+fn mat_source(mat_path: &str, text: &str) -> Option<String> {
+    let source = text.split_once("source")?.1.split('"').nth(1)?;
+    if source.starts_with('/') {
+        return Some(source[1..].to_string());
+    }
+    Some(format!("{}/{source}", mat_path.rsplit_once('/')?.0))
+}
+
 /// The company and truck brand logos, read from the player's own game. Nothing of the game is shipped.
 #[tauri::command]
 async fn logos(game: String, ids: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
-    let mut lock = LOGOS.lock().map_err(|_| "the logo reader stopped".to_string())?;
+    let mut lock = LOGOS.lock().unwrap_or_else(|e| e.into_inner());
     let (archives, cache) = lock.get_or_insert_with(Default::default);
     if !archives.contains_key(&game) {
         let Some(dir) = game_dir(&game) else { return Ok(Default::default()) };
@@ -367,7 +376,16 @@ async fn logos(game: String, ids: Vec<String>) -> Result<std::collections::HashM
     for id in ids.into_iter().take(500) {
         let url = cache.entry((game.clone(), id.clone())).or_insert_with(|| {
             logo_paths(&id).iter().find_map(|path| {
-                list.iter_mut().find_map(|a| a.picture(path).ok().flatten()).map(|png| format!("data:image/png;base64,{}", B64.encode(png)))
+                let mat = path.replace(".tobj", ".mat");
+                list.iter_mut()
+                    .find_map(|a| a.picture(path).ok().flatten())
+                    .or_else(|| {
+                        // some companies only have a material that borrows another picture
+                        let text = list.iter_mut().find_map(|a| a.read(&mat).ok().flatten())?;
+                        let shared = mat_source(&mat, &String::from_utf8_lossy(&text))?;
+                        list.iter_mut().find_map(|a| a.picture(&shared).ok().flatten())
+                    })
+                    .map(|png| format!("data:image/png;base64,{}", B64.encode(png)))
             })
         });
         if let Some(url) = url {
@@ -784,6 +802,31 @@ mod tests {
         assert_eq!(logo_paths("brand:scania"), vec!["material/ui/brand_logo/scania.tobj"]);
         assert_eq!(logo_paths("company:scania_dlr").len(), 2);
         assert!(logo_paths("company:../x").is_empty() && logo_paths("other:a").is_empty() && logo_paths("company:").is_empty());
+    }
+
+    #[test]
+    fn material_files_point_beside_themselves() {
+        assert_eq!(mat_source("a/b/x.mat", "texture : \"texture\" { source : \"y.tobj\" }").as_deref(), Some("a/b/y.tobj"));
+        assert_eq!(mat_source("a/x.mat", "source : \"/c/y.tobj\"").as_deref(), Some("c/y.tobj"));
+        assert_eq!(mat_source("a/x.mat", "nothing"), None);
+    }
+
+    /// Runs only when TSE_REAL_SAVE points at a save folder: every logo the save could ask for.
+    #[test]
+    fn all_save_logos_if_provided() {
+        let Ok(dir) = std::env::var("TSE_REAL_SAVE") else { return };
+        if !Path::new(&dir).is_dir() {
+            return;
+        }
+        let save = load(&dir).unwrap();
+        let mut ids: Vec<String> = save.company_list().into_iter().map(|(_, co)| format!("company:{co}")).collect();
+        ids.sort();
+        ids.dedup();
+        ids.extend(["daf", "iveco", "man", "mercedes", "renault", "scania", "volvo"].map(|b| format!("brand:{b}")));
+        let total = ids.len();
+        let got = tauri::async_runtime::block_on(logos("ETS2".into(), ids.clone())).unwrap();
+        let missing: Vec<&String> = ids.iter().filter(|i| !got.contains_key(*i)).take(12).collect();
+        println!("logos {}/{total}; missing sample: {missing:?}", got.len());
     }
 
     /// Runs only when TSE_REAL_SAVE is set and the game is installed.
