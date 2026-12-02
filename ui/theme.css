@@ -487,3 +487,7 @@ button.cotile.on, button.cotile.on:hover { border-color: var(--brand); backgroun
 .citylist .pitem, .citylist .pitem *, button.kind, button.kind span, button.cotile, button.cotile span:last-child { text-transform: none !important; letter-spacing: 0 !important; font-family: var(--font) !important; }
 button.kind, button.cotile, .citylist .pitem { font-size: 13px !important; font-weight: 500; }
 .citylist .pitem small { font-size: 11px !important; color: var(--dim); font-weight: 400; }
+
+/* game logos sit on a light chip so dark artwork stays readable */
+.brand-tile.haslogo { width: auto !important; min-width: 56px; padding: 2px 6px; background: #f4f5f9 !important; border-color: #d5d7e2 !important; }
+.brand-tile.haslogo img { max-height: 100%; max-width: 72px; object-fit: contain; display: block; }

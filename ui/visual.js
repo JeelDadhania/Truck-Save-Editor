@@ -157,3 +157,38 @@ function flagSelect(items, value, onpick) {
   const show = () => requestAnimationFrame(() => requestAnimationFrame(() => w().show().then(() => w().setFocus()).catch(() => {})));
   if (document.readyState === "complete") show(); else addEventListener("load", show);
 })();
+
+// A company or truck-brand logo from the player's own game; a lettered tile until it is read, or if there is none.
+const logoCache = new Map(); // "company:bcp" -> data URL, or "" when the game has none
+let logoWaiting = new Map(); // id -> tiles that want it
+function showLogo(tile, url, name) {
+  if (!url) return;
+  const img = new Image();
+  img.src = url;
+  img.alt = name;
+  tile.classList.add("haslogo");
+  tile.replaceChildren(img);
+}
+function fetchLogos() {
+  const want = logoWaiting;
+  logoWaiting = new Map();
+  const ids = [...want.keys()];
+  invoke("logos", { game: cur?.game || "ETS2", ids }).then((got) => {
+    for (const id of ids) {
+      logoCache.set(`${cur?.game || "ETS2"}|${id}`, got[id] || "");
+      for (const [tile, name] of want.get(id)) showLogo(tile, got[id], name);
+    }
+  }).catch(() => {}); // no game on this computer: the lettered tiles stay
+}
+function logoTile(kind, key, name, size = 28) {
+  const tile = brandTile(name, size);
+  if (!key) return tile;
+  const id = `${kind}:${key}`, known = logoCache.get(`${cur?.game || "ETS2"}|${id}`);
+  if (known !== undefined) { showLogo(tile, known, name); return tile; }
+  if (!logoWaiting.size) setTimeout(fetchLogos, 0);
+  if (!logoWaiting.has(id)) logoWaiting.set(id, []);
+  logoWaiting.get(id).push([tile, name]);
+  return tile;
+}
+// "Mercedes-Benz Actros" -> "mercedes"; trailer makers have no logo in the game
+const truckBrand = (model) => String(model || "").split(/[ -]/)[0].toLowerCase().replace(/[^a-z0-9_]/g, "");

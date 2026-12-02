@@ -319,6 +319,64 @@ fn places(game: &str) -> Result<std::sync::Arc<scsfs::map::Places>, String> {
     Ok(p)
 }
 
+/// Opened game archives per game, and the logos already read (as data URLs; None = the game has none).
+type Logos = (std::collections::HashMap<String, Vec<scsfs::Archive>>, std::collections::HashMap<(String, String), Option<String>>);
+static LOGOS: std::sync::Mutex<Option<Logos>> = std::sync::Mutex::new(None);
+
+/// Where a logo is kept in the game, best first. `id` is "company:<name>" or "brand:<name>".
+fn logo_paths(id: &str) -> Vec<String> {
+    let Some((kind, key)) = id.split_once(':') else { return vec![] };
+    if key.is_empty() || !key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+        return vec![];
+    }
+    match kind {
+        "brand" => vec![format!("material/ui/brand_logo/{key}.tobj")],
+        "company" => {
+            let mut paths = vec![format!("material/ui/company/small/{key}.tobj")];
+            // dealers and factories ("scania_dlr") use their maker's logo
+            if let Some((maker, _)) = key.split_once('_') {
+                paths.push(format!("material/ui/company/small/{maker}.tobj"));
+            }
+            paths
+        }
+        _ => vec![],
+    }
+}
+
+/// The company and truck brand logos, read from the player's own game. Nothing of the game is shipped.
+#[tauri::command]
+async fn logos(game: String, ids: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
+    let mut lock = LOGOS.lock().map_err(|_| "the logo reader stopped".to_string())?;
+    let (archives, cache) = lock.get_or_insert_with(Default::default);
+    if !archives.contains_key(&game) {
+        let Some(dir) = game_dir(&game) else { return Ok(Default::default()) };
+        let mut paths = vec![dir.join("base.scs"), dir.join("base_vehicle.scs")];
+        let mut dlcs: Vec<PathBuf> = fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("dlc_") && n.ends_with(".scs")))
+            .collect();
+        dlcs.sort();
+        paths.append(&mut dlcs);
+        archives.insert(game.clone(), paths.iter().filter_map(|p| scsfs::Archive::open(p).ok()).collect());
+    }
+    let list = archives.get_mut(&game).ok_or("no game archives")?;
+    let mut out = std::collections::HashMap::new();
+    for id in ids.into_iter().take(500) {
+        let url = cache.entry((game.clone(), id.clone())).or_insert_with(|| {
+            logo_paths(&id).iter().find_map(|path| {
+                list.iter_mut().find_map(|a| a.picture(path).ok().flatten()).map(|png| format!("data:image/png;base64,{}", B64.encode(png)))
+            })
+        });
+        if let Some(url) = url {
+            out.insert(id, url.clone());
+        }
+    }
+    Ok(out)
+}
+
 /// A place the truck can be put at.
 #[derive(Serialize)]
 struct Place {
@@ -676,7 +734,7 @@ fn main() {
         })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug, teleport_info])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug, teleport_info, logos])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }
@@ -719,6 +777,25 @@ mod tests {
         println!("{} garages, {} companies, {} cities, error: '{}'", count("garage"), count("company"), count("city"), info.map_error);
         let sample = info.places.iter().find(|p| p.city == "hannover" && p.company == "scania_dlr").map(|p| p.placement.clone());
         println!("hannover scania_dlr: {sample:?}");
+    }
+
+    #[test]
+    fn logo_paths_only_accept_game_names() {
+        assert_eq!(logo_paths("brand:scania"), vec!["material/ui/brand_logo/scania.tobj"]);
+        assert_eq!(logo_paths("company:scania_dlr").len(), 2);
+        assert!(logo_paths("company:../x").is_empty() && logo_paths("other:a").is_empty() && logo_paths("company:").is_empty());
+    }
+
+    /// Runs only when TSE_REAL_SAVE is set and the game is installed.
+    #[test]
+    fn logos_if_provided() {
+        if std::env::var("TSE_REAL_SAVE").is_err() {
+            return;
+        }
+        let ids = ["company:kaarfor", "company:scania_dlr", "company:cont_port", "brand:scania", "brand:volvo", "brand:daf", "brand:mercedes"];
+        let t = std::time::Instant::now();
+        let got = tauri::async_runtime::block_on(logos("ETS2".into(), ids.iter().map(|s| s.to_string()).collect())).unwrap();
+        println!("logos {}/{} in {} ms: {:?}", got.len(), ids.len(), t.elapsed().as_millis(), got.keys().collect::<Vec<_>>());
     }
 
     #[test]

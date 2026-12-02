@@ -72,6 +72,7 @@ if (!window.__TAURI__) {
     open_log_folder: () => null,
     teleport_info: () => ({ state: { blocked: "", can_quick_travel: true, quick_travel_asked: false, placement: "(1, 2, 3) (1; 0, 0, 0)", trailer_attached: false }, map_error: "",
       places: [{ city: "duisburg", kind: "city", company: "", name: "", placement: "(3, 3, 3) (1; 0, 0, 0)" }, { city: "duisburg", kind: "garage", company: "", name: "", placement: "(4, 5, 6) (1; 0, 0, 0)" }, { city: "duisburg", kind: "company", company: "kaarfor", name: "Kaarfor", placement: "(7, 8, 9) (1; 0, 0, 0)" }, { city: "duisburg", kind: "company", company: "cont_port", name: "Container port", placement: "(7, 7, 9) (1; 0, 0, 0)" }, { city: "berlin", kind: "company", company: "ns_oil", name: "NS Oil", placement: "(1, 1, 1) (1; 0, 0, 0)" }, { city: "berlin", kind: "city", company: "", name: "", placement: "(2, 2, 2) (1; 0, 0, 0)" }] }),
+    logos: () => ({}),
     custom_langs: () => [],
     read_custom_lang: () => "{}",
     make_blank_translation: ({ code }) => "C:/Users/me/AppData/Roaming/app/lang/" + code + ".json",

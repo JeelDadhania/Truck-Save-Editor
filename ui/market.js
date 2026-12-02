@@ -45,7 +45,7 @@ async function cargoTab() {
   };
   const setOne = (c, mode) => () => { unqueue("seeds:city:" + cmCity); queue("seeds:" + c.id, { do: "set_cargo_seeds", companies: [c.id], mode }); toast("Queued"); render(); };
   const card = (c) => h("div", { class: "card veh" },
-    h("div", { class: "vhead" }, h("div", { class: "vtitle" }, brandTile(coName(c)), h("div", {}, h("b", { class: "vname" }, coName(c)), h("small", { class: "block" }, countryOfCity(c.city_id) ? countryTag(countryOfCity(c.city_id)) : cityNm(c.city_id, c.city)))), badge(`${c.slots} offer slots`)),
+    h("div", { class: "vhead" }, h("div", { class: "vtitle" }, logoTile("company", c.key, coName(c)), h("div", {}, h("b", { class: "vname" }, coName(c)), h("small", { class: "block" }, countryOfCity(c.city_id) ? countryTag(countryOfCity(c.city_id)) : cityNm(c.city_id, c.city)))), badge(`${c.slots} offer slots`)),
     status(c) && h("small", { class: "pendingnote" }, status(c)),
     h("div", { class: "seeds" }, h("span", { class: "dim" }, "Cargo seeds (when the game next rolls cargo)"),
       c.seeds.length ? h("div", { class: "seedlist" }, c.seeds.map((t) => h("span", { class: "seed" }, hm(t - m.game_time)))) : h("small", { class: "dim" }, "None: the game will roll new ones")),
@@ -134,7 +134,7 @@ async function freightTab() {
       h("td", {}, badge(URGENCY[j.urgency], "u" + j.urgency)), h("td", { class: "dim" }, j.hours + " h"),
       h("td", {}, h("button", { class: "x", title: "Remove", onclick: () => { fm.jobs.splice(i, 1); syncJobs(); rerender(); } }, "×")))))) : h("p", { class: "dim" }, "No jobs in the list yet.");
 
-  const coStrip = (list, id) => { const c = list.find((x) => x.id === id); return c ? h("div", { class: "costrip" }, brandTile(coName(c), 26), h("b", {}, coName(c)), countryOfCity(c.city_id) ? countryTag(countryOfCity(c.city_id)) : null) : null; };
+  const coStrip = (list, id) => { const c = list.find((x) => x.id === id); return c ? h("div", { class: "costrip" }, logoTile("company", c.key, coName(c), 26), h("b", {}, coName(c)), countryOfCity(c.city_id) ? countryTag(countryOfCity(c.city_id)) : null) : null; };
   return h("div", {},
     note("Add custom jobs to a company's offer list. Jobs fill the company's offer slots in order and replace what is there. Cargo and trailers come from offers that already exist in your save, so they are known to work."),
     h("div", { class: "fmgrid" },

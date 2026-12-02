@@ -497,7 +497,7 @@ function vehicleCard(x) {
 
   const card = h("div", { class: "card veh vband " + x.kind },
     h("div", { class: "vhead" },
-      h("div", { class: "vtitle" }, brandTile(x.name.split(" ")[0]), h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail))), badgeBox),
+      h("div", { class: "vtitle" }, x.kind === "truck" ? logoTile("brand", truckBrand(x.name), x.name.split(" ")[0]) : brandTile(x.name.split(" ")[0]), h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail))), badgeBox),
     h("div", { class: "vbody" },
     h("div", { class: "facts" },
       fact("Stored in", x.garage ? t("{a} garage", cityNm((x.garage_id || "").split(".").pop(), x.garage)) : "Not in a garage", !x.garage),
@@ -578,7 +578,7 @@ function fillTeleport(box, { state, places, map_error }, countries) {
       h("button", { class: "kind " + k + (k === tpKind ? " on" : ""), disabled: !of(k).length, title: of(k).length ? "" : "Not available in this city", onclick: () => { tpKind = k; draw(); } },
         ic(icon, 20), h("span", {}, label), k === "company" ? h("small", {}, String(of(k).length)) : null)));
     const detail = tpKind === "company"
-      ? h("div", { class: "cotiles" }, companies.map((p) => h("button", { class: "cotile" + (p.company === tpCompany ? " on" : ""), onclick: () => { tpCompany = p.company; draw(); } }, brandTile(companyName(p), 30), h("span", {}, companyName(p)))))
+      ? h("div", { class: "cotiles" }, companies.map((p) => h("button", { class: "cotile" + (p.company === tpCompany ? " on" : ""), onclick: () => { tpCompany = p.company; draw(); } }, logoTile("company", p.company, companyName(p), 30), h("span", {}, companyName(p)))))
       : h("p", { class: "dim" }, tpKind === "garage" ? "Puts your truck at the garage of this city." : "Puts your truck at the yard nearest to the middle of this city.");
 
     const go = h("button", { disabled: !!blocked || !target, title: blocked, onclick: () => {

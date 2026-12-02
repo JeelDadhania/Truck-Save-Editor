@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
+pub mod image;
 pub mod map;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -21,6 +22,8 @@ struct Slot {
     size: usize,
     /// 0 stored as is, 0x10 zlib; others are not needed for map and definition files
     method: u8,
+    /// set for pictures
+    image: Option<image::Info>,
 }
 
 pub struct Archive {
@@ -96,9 +99,15 @@ impl Archive {
             let folder = u16_at(&table, r + 14)? & 1 != 0;
             // each word: kind in the top byte, position (in 4-byte steps) in the rest;
             // the kind with the high bit set describes where the bytes are
+            let mut picture = None;
             for i in first..first + count {
                 let word = u32_at(&words, i * 4)?;
                 if word >> 31 == 0 {
+                    // kind 1 describes a picture
+                    if word >> 24 == 1 {
+                        let p = (word & 0x00FF_FFFF) as usize * 4;
+                        picture = words.get(p..p + 8).and_then(image::Info::parse);
+                    }
                     continue;
                 }
                 let p = (word & 0x00FF_FFFF) as usize * 4;
@@ -111,8 +120,12 @@ impl Archive {
                         method: (packed_word >> 24) as u8 & 0xF0,
                         size: (u32_at(&words, p + 4)? & 0x00FF_FFFF) as usize,
                         at: u64::from(u32_at(&words, p + 12)?) * 16,
+                        image: None,
                     },
                 );
+            }
+            if let (Some(slot), Some(info)) = (slots.get_mut(&hash), picture) {
+                slot.image = Some(info);
             }
         }
         Ok(Archive { file, slots })
@@ -127,6 +140,7 @@ impl Archive {
         match slot.method {
             0 => Ok(packed),
             0x10 => inflate(&packed, slot.size),
+            0x30 => image::inflate_tiles(&packed),
             other => Err(format!("packing method {other:#x} is not supported")),
         }
     }
@@ -137,6 +151,14 @@ impl Archive {
             Some(s) if !s.folder => self.load(s).map(Some),
             _ => Ok(None),
         }
+    }
+
+    /// A picture (`.tobj` path) as PNG; `None` when the archive has no such picture.
+    pub fn picture(&mut self, path: &str) -> Result<Option<Vec<u8>>> {
+        let Some(slot) = self.slots.get(&key(path)).copied() else { return Ok(None) };
+        let Some(info) = slot.image else { return Ok(None) };
+        let data = self.load(slot)?;
+        image::to_png(info, &data).map(Some)
     }
 
     /// The names inside a folder; `None` when the archive has no such folder.
