@@ -524,9 +524,15 @@ function vehicleCard(x) {
 }
 
 // ---- Teleport ----
-async function teleportTab() {
-  const box = h("div", {});
-  const { state, spots } = await invoke("teleport_info", { dir: cur.dir });
+function teleportTab() {
+  // show the tab at once; reading the other saves takes a moment
+  const box = h("div", {}, h("p", { class: "dim loading" }, "Reading your saves…"));
+  const dir = cur.dir;
+  invoke("teleport_info", { dir }).then((info) => { if (cur && cur.dir === dir) fillTeleport(box, info); })
+    .catch((e) => box.replaceChildren(h("p", { class: "explain warn" }, String(e))));
+  return box;
+}
+function fillTeleport(box, { state, spots }) {
   const draw = () => {
     const quick = pending.has("quick_travel"), moved = pending.get("move_truck")?.placement;
     const blocked = state.blocked;
@@ -559,7 +565,6 @@ async function teleportTab() {
       spots.length ? h("table", {}, h("tbody", {}, rows)) : h("p", { class: "dim" }, "No other save of this profile has a truck position.")].filter(Boolean));
   };
   draw();
-  return box;
 }
 
 // ---- Cities ----

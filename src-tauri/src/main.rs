@@ -301,26 +301,53 @@ struct TeleportInfo {
     spots: Vec<Spot>,
 }
 
+/// Truck positions already read, by save folder, with the file time they were read at.
+static SPOT_CACHE: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, (u64, Option<String>)>>> = std::sync::Mutex::new(None);
+
+/// Where the truck stands in a save. Unpacking a save is slow, so an unchanged file is read only once.
+fn truck_position(dir: &Path) -> Option<String> {
+    let changed = secs(&dir.join("game.sii"));
+    if let Some((at, pos)) = SPOT_CACHE.lock().ok()?.get_or_insert_with(Default::default).get(dir) {
+        if *at == changed {
+            return pos.clone();
+        }
+    }
+    let pos = load(&dir.to_string_lossy()).ok().and_then(|s| s.teleport_state().placement);
+    SPOT_CACHE.lock().ok()?.get_or_insert_with(Default::default).insert(dir.to_path_buf(), (changed, pos.clone()));
+    pos
+}
+
 /// The teleport state of one save, and the positions found in the profile's other saves.
 #[tauri::command]
 async fn teleport_info(dir: String) -> Result<TeleportInfo, String> {
-    let state = load(&dir)?.teleport_state();
     let here = PathBuf::from(&dir);
-    let mut spots: Vec<Spot> = here
+    let others: Vec<fs::DirEntry> = here
         .parent()
         .and_then(|p| fs::read_dir(p).ok())
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.path() != here && e.path().join("game.sii").is_file())
-        .filter_map(|e| {
-            let name: String = e.file_name().to_string_lossy().into();
-            let placement = load(&e.path().to_string_lossy()).ok()?.teleport_state().placement?;
-            let (title, _, _, file_time) = save_info(&e.path());
-            let saved_at = file_time.filter(|t| *t > 0).map_or_else(|| secs(&e.path().join("game.sii")), |t| t as u64);
-            Some(Spot { name, title, saved_at, placement })
-        })
         .collect();
+    // the open save and all the others are read at the same time, one thread each
+    let (state, mut spots) = std::thread::scope(|scope| {
+        let jobs: Vec<_> = others
+            .iter()
+            .map(|e| {
+                scope.spawn(move || {
+                    let name: String = e.file_name().to_string_lossy().into();
+                    let placement = truck_position(&e.path())?;
+                    let (title, _, _, file_time) = save_info(&e.path());
+                    let saved_at = file_time.filter(|t| *t > 0).map_or_else(|| secs(&e.path().join("game.sii")), |t| t as u64);
+                    Some(Spot { name, title, saved_at, placement })
+                })
+            })
+            .collect();
+        let state = load(&dir).map(|s| s.teleport_state());
+        let spots: Vec<Spot> = jobs.into_iter().filter_map(|j| j.join().ok().flatten()).collect();
+        (state, spots)
+    });
+    let state = state?;
     spots.sort_by(|a, b| b.saved_at.cmp(&a.saved_at));
     Ok(TeleportInfo { state, spots })
 }
@@ -658,6 +685,17 @@ mod tests {
         assert_eq!(save_info(&dir), ("Before the job".to_string(), Some(5000), Some(120), Some(1700000000)));
         assert_eq!(save_info(&dir.join("missing")), (String::new(), None, None, None));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Runs only when TSE_REAL_SAVE points at a save folder; prints how long the Teleport tab takes.
+    #[test]
+    fn teleport_timing_if_provided() {
+        let Ok(dir) = std::env::var("TSE_REAL_SAVE") else { return };
+        for round in ["first", "again"] {
+            let t = std::time::Instant::now();
+            let info = tauri::async_runtime::block_on(teleport_info(dir.clone())).unwrap();
+            println!("{round}: {} spots in {} ms", info.spots.len(), t.elapsed().as_millis());
+        }
     }
 
     #[test]

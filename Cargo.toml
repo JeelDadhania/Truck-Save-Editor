@@ -7,3 +7,13 @@ lto = true
 codegen-units = 1
 strip = true
 opt-level = "s"
+
+# unpacking saves is the slow part, so optimise that code even while developing
+[profile.dev.package.sii]
+opt-level = 3
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release.package.sii]
+opt-level = 3
