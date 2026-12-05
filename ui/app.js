@@ -266,11 +266,107 @@ function coachTab() {
         h("div", { class: "row tight" },
           toggle("discover_bus_stops", "Discover all bus stops", "Every bus stop is already found", c.stops_found >= c.stops_total),
           toggle("perfect_coach_satisfaction", "Make every passenger happy", "No service to improve", c.services.every((s) => s.satisfaction >= 1))))),
+    h("h3", {}, ic("route", 15), "New coach job"),
+    note("Make your own coach job: choose where it starts and the stops in order. A job can have up to 10 stops."),
+    coachJobMaker(),
     h("h3", {}, ic("route", 15), "Service log", h("small", { class: "count" }, String(c.services.length))),
     c.services.length ? h("table", {},
       h("thead", {}, h("tr", {}, ...["From", "To", "Passengers", "Satisfaction", "Distance", "Pay", "XP"].map((x) => h("th", {}, x)))),
       h("tbody", {}, c.services.slice(0, 200).map((s) => h("tr", {}, h("td", { class: "name" }, city(s.from_city)), h("td", {}, city(s.to_city)), h("td", {}, fmt(s.passengers)),
         h("td", {}, pct(pending.has("perfect_coach_satisfaction") ? 1 : s.satisfaction) + "%"), h("td", {}, fmtDist(s.km)), h("td", {}, fmt(s.reward)), h("td", {}, fmt(s.xp)))))) : h("p", { class: "dim" }, "No coach service driven yet."));
+}
+
+// Coach job maker: pick the stops in order, like building a truck job
+const COACH_MAX_STOPS = 10; // with the start; longer jobs can crash the game
+const cj = { dir: "", start: "", stops: [], tourist: false, departure: "08:00", hours: 72, jobs: [] };
+
+function coachJobMaker() {
+  const box = h("div", {}, h("p", { class: "dim loading" }, "Reading the bus stops…"));
+  const dir = cur.dir;
+  if (cj.dir !== dir) Object.assign(cj, { dir, start: "", stops: [], jobs: [] });
+  invoke("coach_stops", { dir }).then((all) => { if (cur && cur.dir === dir) drawCoachJobs(box, all); })
+    .catch((e) => box.replaceChildren(h("p", { class: "explain warn" }, String(e))));
+  return box;
+}
+
+function drawCoachJobs(box, all) {
+  const cityName = (id) => cityNm(id, id.replace(/_/g, " ").replace(/^\w/, (ch) => ch.toUpperCase()));
+  const byName = (a, b) => cityName(a).localeCompare(cityName(b));
+  const starts = all.filter((s) => s.offers > 0);
+  if (!starts.length) return box.replaceChildren(h("p", { class: "explain warn" }, "This save has no coach job offers yet. Open coach jobs in the game once, save, then come back."));
+  // jobs queued earlier were dropped by Save or Undo
+  cj.jobs = cj.jobs.filter((j) => pending.has(j.key));
+  if (!starts.some((s) => s.city === cj.start)) cj.start = starts.map((s) => s.city).sort(byName)[0];
+  const route = [cj.start, ...cj.stops];
+  const full = route.length >= COACH_MAX_STOPS;
+  const draw = () => drawCoachJobs(box, all);
+  const select = (values, value, onpick, first) => {
+    const s = h("select", { onchange: () => onpick(s.value) }, first ? h("option", { value: "" }, first) : null, values.map((c) => h("option", { value: c }, cityName(c))));
+    s.value = value;
+    return s;
+  };
+  const startSel = select(starts.map((s) => s.city).sort(byName), cj.start, (v) => { cj.start = v; cj.stops = cj.stops.filter((c) => c !== v); draw(); });
+  const addSel = select(all.map((s) => s.city).filter((c) => !route.includes(c)).sort(byName), "", (v) => { if (v && !full) { cj.stops.push(v); draw(); } }, full ? "10 stops is the most a job can have" : "Add the next stop…");
+  addSel.disabled = full;
+  const time = h("input", { type: "time", value: cj.departure, oninput: () => (cj.departure = time.value || "08:00") });
+  const hours = h("input", { type: "number", min: 1, max: 720, value: cj.hours, oninput: () => (cj.hours = Math.min(720, Math.max(1, +hours.value || 72))) });
+  const kind = h("div", { class: "seg" }, [[false, "Regular"], [true, "Tourist"]].map(([v, label]) => h("button", { class: "segb" + (cj.tourist === v ? " on" : ""), onclick: () => { cj.tourist = v; draw(); } }, label)));
+
+  const legsBox = h("div", {});
+  let legs = null;
+  const add = h("button", { disabled: true, onclick: () => {
+    const offers = starts.find((s) => s.city === cj.start).offers;
+    const slot = cj.jobs.filter((j) => j.start === cj.start).length;
+    if (slot >= offers) return toast(t("{a} only has {b} offer slots", cityName(cj.start), offers), true);
+    const [hh, mm] = cj.departure.split(":").map(Number), key = `coachjob:${cj.start}:${slot}`;
+    queue(key, { do: "set_coach_job", start: cj.start, slot, tourist: cj.tourist, departure: hh * 60 + mm, hours: cj.hours, legs });
+    cj.jobs.push({ key, start: cj.start, stops: [...route], km: legs.reduce((n, l) => n + l.km, 0), tourist: cj.tourist, departure: cj.departure });
+    cj.stops = [];
+    toast("Will be written when you save");
+    draw();
+  } }, "Add job to list");
+
+  const stopRow = (city, i, leg) => h("li", {},
+    h("b", {}, cityName(city)),
+    h("small", { class: "dim" }, i === 0 ? "start" : leg ? `${fmtDist(leg.km)} · ${hm(leg.minutes)}${leg.estimated ? " · estimated" : ""}` : "…"),
+    i === 0 ? null : h("button", { class: "x", title: "Remove", onclick: () => { cj.stops.splice(i - 1, 1); draw(); } }, "×"));
+  const showRoute = () => legsBox.replaceChildren(h("ol", { class: "coachroute" }, route.map((c, i) => stopRow(c, i, legs && legs[i - 1]))),
+    h("p", { class: "dim" }, `${route.length} / ${COACH_MAX_STOPS} stops` + (legs ? ` · ${fmtDist(legs.reduce((n, l) => n + l.km, 0))}` : "")));
+  showRoute();
+  if (route.length > 1) {
+    const dir = cur.dir;
+    invoke("coach_route", { dir, game: cur.game, stops: route }).then((got) => {
+      if (!cur || cur.dir !== dir || !legsBox.isConnected) return;
+      legs = got; add.disabled = false; showRoute();
+    }).catch((e) => legsBox.append(h("p", { class: "explain warn" }, String(e))));
+  }
+
+  const list = cj.jobs.length ? h("table", {},
+    h("thead", {}, h("tr", {}, ...["Route", "Stops", "Distance", "Departs", "Type", ""].map((x) => h("th", {}, x)))),
+    h("tbody", {}, cj.jobs.map((j) => h("tr", {}, h("td", { class: "name" }, j.stops.map(cityName).join(" → ")), h("td", {}, String(j.stops.length)), h("td", {}, fmtDist(j.km)),
+      h("td", {}, j.departure), h("td", {}, j.tourist ? "Tourist" : "Regular"),
+      h("td", {}, h("button", { class: "x", title: "Remove", onclick: () => {
+        // the other jobs of that stop move up, so slots stay 0, 1, 2…
+        const same = cj.jobs.filter((x) => x.start === j.start);
+        const actions = same.map((x) => pending.get(x.key));
+        same.forEach((x) => unqueue(x.key));
+        cj.jobs = cj.jobs.filter((x) => x !== j);
+        same.map((x, i) => [x, actions[i]]).filter(([x]) => x !== j).forEach(([x, action], slot) => {
+          x.key = `coachjob:${x.start}:${slot}`;
+          queue(x.key, { ...action, slot });
+        });
+        draw();
+      } }, "×")))))) : h("p", { class: "dim" }, "No jobs in the list yet.");
+
+  box.replaceChildren(
+    h("div", { class: "cards wide" },
+      h("div", { class: "card" }, h("span", {}, "Start"), startSel, h("span", {}, "Next stops"), addSel, legsBox),
+      h("div", { class: "card" }, h("span", {}, "Details"), kind,
+        h("label", { class: "inline" }, "Departs at ", time),
+        h("label", { class: "inline" }, "Expires in (hours) ", hours),
+        h("small", { class: "dim" }, "The job replaces one of the offers at the start stop. In the game, open coach jobs at that city."),
+        h("div", { class: "row tight" }, add, h("button", { class: "ghost", disabled: !cj.stops.length, onclick: () => { cj.stops = []; draw(); } }, "Clear stops")))),
+    list);
 }
 
 // ---------- tabs ----------

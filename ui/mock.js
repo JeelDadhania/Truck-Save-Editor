@@ -76,6 +76,8 @@ if (!window.__TAURI__) {
     teleport_info: () => ({ state: { blocked: "", can_quick_travel: true, quick_travel_asked: false, placement: "(1, 2, 3) (1; 0, 0, 0)", trailer_attached: false }, map_error: "",
       places: [{ city: "duisburg", kind: "city", company: "", name: "", placement: "(3, 3, 3) (1; 0, 0, 0)" }, { city: "duisburg", kind: "garage", company: "", name: "", placement: "(4, 5, 6) (1; 0, 0, 0)" }, { city: "duisburg", kind: "company", company: "kaarfor", name: "Kaarfor", placement: "(7, 8, 9) (1; 0, 0, 0)" }, { city: "duisburg", kind: "company", company: "cont_port", name: "Container port", placement: "(7, 7, 9) (1; 0, 0, 0)" }, { city: "berlin", kind: "company", company: "ns_oil", name: "NS Oil", placement: "(1, 1, 1) (1; 0, 0, 0)" }, { city: "berlin", kind: "city", company: "", name: "", placement: "(2, 2, 2) (1; 0, 0, 0)" }] }),
     logos: () => ({}),
+    coach_stops: () => ["berlin", "duisburg", "paris", "lyon", "hamburg", "koln", "munchen", "praha", "wien", "brno", "graz", "linz"].map((city) => ({ city, offers: 10 })),
+    coach_route: ({ stops }) => stops.slice(1).map((city, i) => ({ city, km: 200 + i * 15, minutes: 240, ferry: 0, base: 180, estimated: i % 2 === 1 })),
     map_points: () => ({}),
     custom_langs: () => [],
     read_custom_lang: () => "{}",

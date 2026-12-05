@@ -515,3 +515,7 @@ input.platetext.painted { padding-left: 10px !important; padding-right: 10px !im
 
 /* long lists: cards that are off screen are not laid out or painted */
 .cards > .card.veh { content-visibility: auto; contain-intrinsic-size: auto 640px; }
+
+.coachroute { margin: 8px 0; padding-left: 22px; }
+.coachroute li { padding: 3px 0; }
+.coachroute li small { margin: 0 8px; }

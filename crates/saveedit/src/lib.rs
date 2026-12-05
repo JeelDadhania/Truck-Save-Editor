@@ -363,6 +363,7 @@ pub enum Action {
     SetCoachPassengers { value: i64 },
     PerfectCoachSatisfaction,
     DiscoverBusStops,
+    SetCoachJob(CoachJob),
 }
 
 impl Save {
@@ -374,6 +375,7 @@ impl Save {
             Action::SetCoachPassengers { value } => self.set_coach_passengers(*value),
             Action::PerfectCoachSatisfaction => self.perfect_coach_satisfaction(),
             Action::DiscoverBusStops => Ok(self.discover_bus_stops()),
+            Action::SetCoachJob(job) => self.set_coach_job(job),
             Action::SetMoney { value } => self.set_money(*value),
             Action::SetXp { value } => self.set_xp(*value),
             Action::SetLoanLimit { value } => self.set_loan_limit(*value),

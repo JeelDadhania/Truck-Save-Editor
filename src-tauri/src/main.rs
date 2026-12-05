@@ -451,6 +451,20 @@ async fn map_points(game: String) -> std::collections::HashMap<String, (f32, f32
     places(&game).map(|m| m.companies.iter().map(|((city, company), p)| (format!("{company}.{city}"), (p.x, p.z))).collect()).unwrap_or_default()
 }
 
+/// The bus stops a coach job can use.
+#[tauri::command(async)]
+fn coach_stops(dir: String) -> Result<Vec<saveedit::CoachStop>, String> {
+    Ok(load(&dir)?.coach_stops())
+}
+
+/// Distance and time of every leg through these cities.
+#[tauri::command(async)]
+fn coach_route(dir: String, game: String, stops: Vec<String>) -> Result<Vec<saveedit::CoachLeg>, String> {
+    // without the game only the legs the save already knows can be used
+    let centres = places(&game).map(|m| m.centres.clone()).unwrap_or_default();
+    load(&dir)?.coach_route(&stops, &centres)
+}
+
 /// The teleport state of a save, and every company and garage of the save that the map shows.
 #[tauri::command]
 async fn teleport_info(dir: String, game: String) -> Result<TeleportInfo, String> {
@@ -791,7 +805,7 @@ fn main() {
         })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug, teleport_info, warm_map, map_points, logos])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug, teleport_info, warm_map, map_points, coach_stops, coach_route, logos])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

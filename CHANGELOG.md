@@ -4,6 +4,7 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
+- Coaches: make your own **coach job** by choosing the start and the stops in order (up to 10, so the game does not crash), the type, departure time and expiry. Distances come from your save, or are estimated from the map. New and not yet checked in the game.
 - Update notices arrive sooner: the program looks every 3 minutes, tries again within seconds if the first look fails or the network comes back, and notes each look in the log.
 - Smoother: the window no longer freezes while a save, the markets or a list is being read, an opened save is kept in memory so tabs open faster, and long truck lists scroll more lightly.
 - New **Coaches** tab: coach experience and skills, passengers and distance, make every passenger happy, discover all bus stops, and the log of your services. Coaches you own show with your trucks, for repair, fuel and plates. New and not yet checked in the game.
