@@ -469,7 +469,7 @@ impl Save {
         let u = self.0.unit_by_name(id)?;
         u.array("accessories").iter().find_map(|a| {
             let path = sii::unquote(self.0.unit_by_name(a)?.get("data_path")?);
-            let rest = path.strip_prefix("/def/vehicle/truck/").or_else(|| path.strip_prefix("/def/vehicle/trailer_owned/"))?;
+            let rest = path.strip_prefix("/def/vehicle/truck/").or_else(|| path.strip_prefix("/def/vehicle/trailer_owned/")).or_else(|| path.strip_prefix("/def/vehicle/bus/"))?;
             rest.strip_suffix("/data.sii").map(String::from)
         })
     }
@@ -554,6 +554,7 @@ impl Save {
         if out.is_empty() {
             out.extend(p.get("my_truck").and_then(|id| self.vehicle_info(id, "truck")));
         }
+        out.extend(p.array("buses").iter().filter_map(|id| self.vehicle_info(id, "coach")));
         out.extend(p.array("trailers").iter().filter_map(|id| self.vehicle_info(id, "trailer")));
         out
     }

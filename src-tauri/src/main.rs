@@ -156,6 +156,7 @@ struct Everything {
     vehicles: Vec<saveedit::VehicleInfo>,
     garages: Vec<saveedit::GarageInfo>,
     drivers: Vec<saveedit::DriverInfo>,
+    coach: Option<saveedit::Coach>,
 }
 
 fn secs(p: &Path) -> u64 {
@@ -471,7 +472,7 @@ async fn teleport_info(dir: String, game: String) -> Result<TeleportInfo, String
 fn load_save(dir: String) -> Result<Everything, String> {
     let r = (|| -> Result<Everything, String> {
         let s = load(&dir)?;
-        Ok(Everything { overview: s.overview()?, vehicles: s.vehicles(), garages: s.garages(), drivers: s.drivers() })
+        Ok(Everything { overview: s.overview()?, vehicles: s.vehicles(), garages: s.garages(), drivers: s.drivers(), coach: s.coach() })
     })();
     match &r {
         Ok(e) => log("INFO", &format!("opened a save: {} trucks and trailers, {} garages, {} drivers", e.vehicles.len(), e.garages.len(), e.drivers.len())),

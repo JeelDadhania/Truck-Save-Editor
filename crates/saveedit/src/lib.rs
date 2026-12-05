@@ -6,6 +6,8 @@ use sii::{Sii, Unit};
 pub mod profile;
 mod views;
 mod teleport;
+mod coach;
+pub use coach::*;
 pub use teleport::Teleport;
 pub use views::*;
 mod market;
@@ -355,11 +357,23 @@ pub enum Action {
     UnlockPlaces { dealers: bool, recruitment: bool },
     QuickTravel,
     MoveTruck { placement: String },
+    SetCoachXp { value: i64 },
+    SetCoachSkill { key: String, value: i64 },
+    SetCoachDistance { value: i64 },
+    SetCoachPassengers { value: i64 },
+    PerfectCoachSatisfaction,
+    DiscoverBusStops,
 }
 
 impl Save {
     pub fn apply(&mut self, a: &Action) -> Result<()> {
         match a {
+            Action::SetCoachXp { value } => self.set_coach_xp(*value),
+            Action::SetCoachSkill { key, value } => self.set_coach_skill(key, *value),
+            Action::SetCoachDistance { value } => self.set_coach_distance(*value),
+            Action::SetCoachPassengers { value } => self.set_coach_passengers(*value),
+            Action::PerfectCoachSatisfaction => self.perfect_coach_satisfaction(),
+            Action::DiscoverBusStops => Ok(self.discover_bus_stops()),
             Action::SetMoney { value } => self.set_money(*value),
             Action::SetXp { value } => self.set_xp(*value),
             Action::SetLoanLimit { value } => self.set_loan_limit(*value),

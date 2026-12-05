@@ -226,17 +226,65 @@ async function openProfile(p) {
   }
 }
 
+// ---------- coaches ----------
+const COACH_SKILL_NAMES = { long_duty: "Longer duties", tight_schedule: "Demanding timetables", satisfaction_decrease: "Premium service", low_acceleration: "Cushioned journey", satisfaction_increase: "Passenger favourite", ecodriving: "Ecodriving" };
+
+function coachTab() {
+  const c = cur.data.coach;
+  if (!c) return h("p", { class: "dim" }, "This save has no coach career. Coaches came with a newer version of the game.");
+  const draw = () => render();
+  const queued = (key) => pending.get(key)?.value;
+  const number = (key, action, base, disabled) => {
+    const input = h("input", { type: "number", min: 0, value: queued(key) ?? base, disabled, oninput: () => {
+      if (input.value === "" || +input.value === base) unqueue(key); else queue(key, { do: action, value: Math.max(0, Math.round(+input.value)) });
+    } });
+    return input;
+  };
+  const toggle = (key, label, doneLabel, done) => {
+    const on = pending.has(key);
+    return h("button", { class: on ? "ghost" : "", disabled: !on && done, title: !on && done ? doneLabel : "", onclick: () => { if (on) unqueue(key); else queue(key, { do: key }); draw(); } }, on ? "Undo" : label);
+  };
+  const level = (k, base) => queued("coach_skill:" + k) ?? base;
+  const setLevel = (k, base, v) => { if (v === base) unqueue("coach_skill:" + k); else queue("coach_skill:" + k, { do: "set_coach_skill", key: k, value: v }); };
+  const skills = c.skills.map(([k, base]) => h("div", { class: "coachskill" }, h("span", {}, COACH_SKILL_NAMES[k] || k),
+    h("div", { class: "seg" }, [0, 1, 2, 3].map((v) => h("button", { class: "segb" + (level(k, base) === v ? " on" : ""), onclick: () => { setLevel(k, base, v); draw(); } }, String(v))))));
+  const passengers = c.services.reduce((n, s) => n + s.passengers, 0);
+  const happy = c.services.length ? c.services.reduce((n, s) => n + s.satisfaction, 0) / c.services.length : 0;
+  const fact = (k, v) => h("div", { class: "fact" }, h("span", {}, k), h("b", {}, v));
+  const city = (id) => (id ? cityNm(id, id.replace(/_/g, " ").replace(/^\w/, (ch) => ch.toUpperCase())) : "?");
+
+  return h("div", {},
+    note("Your coach driving career. Nothing changes until you press Save changes. New and not yet checked in the game, so try it on a copy of your save."),
+    h("div", { class: "cards wide" },
+      h("div", { class: "card" }, h("span", {}, "Coach experience"), number("coach_xp", "set_coach_xp", c.experience), h("small", { class: "dim" }, "Experience points of the coach career, separate from your truck driver.")),
+      h("div", { class: "card" }, h("span", {}, "Coach skills"), skills,
+        h("div", { class: "row tight" }, h("button", { class: "ghost", disabled: c.skills.every(([k, b]) => level(k, b) === 3), onclick: () => { c.skills.forEach(([k, b]) => setLevel(k, b, 3)); draw(); } }, "Max all"))),
+      h("div", { class: "card" }, h("span", {}, "Services"),
+        fact("Services driven", fmt(c.services.length)), fact("Average satisfaction", c.services.length ? pct(happy) + "%" : "—"),
+        fact("Bus stops found", `${pending.has("discover_bus_stops") ? c.stops_total : c.stops_found} / ${c.stops_total}`),
+        h("label", { class: "inline" }, "Passengers carried ", number("coach_passengers", "set_coach_passengers", passengers, !c.services.length)),
+        h("label", { class: "inline" }, "Coach distance (km) ", number("coach_distance", "set_coach_distance", c.distance_km)),
+        h("div", { class: "row tight" },
+          toggle("discover_bus_stops", "Discover all bus stops", "Every bus stop is already found", c.stops_found >= c.stops_total),
+          toggle("perfect_coach_satisfaction", "Make every passenger happy", "No service to improve", c.services.every((s) => s.satisfaction >= 1))))),
+    h("h3", {}, ic("route", 15), "Service log", h("small", { class: "count" }, String(c.services.length))),
+    c.services.length ? h("table", {},
+      h("thead", {}, h("tr", {}, ...["From", "To", "Passengers", "Satisfaction", "Distance", "Pay", "XP"].map((x) => h("th", {}, x)))),
+      h("tbody", {}, c.services.slice(0, 200).map((s) => h("tr", {}, h("td", { class: "name" }, city(s.from_city)), h("td", {}, city(s.to_city)), h("td", {}, fmt(s.passengers)),
+        h("td", {}, pct(pending.has("perfect_coach_satisfaction") ? 1 : s.satisfaction) + "%"), h("td", {}, fmtDist(s.km)), h("td", {}, fmt(s.reward)), h("td", {}, fmt(s.xp)))))) : h("p", { class: "dim" }, "No coach service driven yet."));
+}
+
 // ---------- tabs ----------
-const TAB_IC = { profile: "user", trucks: "truck", garages: "garage", cities: "pin", teleport: "flag", drivers: "people", cargo: "box", freight: "route", backups: "backup" };
-const TABS = { profile: "Profile", trucks: "Trucks & trailers", garages: "Garages", cities: "Cities", teleport: "Teleport", drivers: "Drivers", cargo: "Cargo market", freight: "Freight market", backups: "Backups" };
+const TAB_IC = { profile: "user", trucks: "truck", coaches: "bus", garages: "garage", cities: "pin", teleport: "flag", drivers: "people", cargo: "box", freight: "route", backups: "backup" };
+const TABS = { profile: "Profile", trucks: "Trucks & trailers", coaches: "Coaches", garages: "Garages", cities: "Cities", teleport: "Teleport", drivers: "Drivers", cargo: "Cargo market", freight: "Freight market", backups: "Backups" };
 
 async function render() {
   onPending = null;
   $("tabs").replaceChildren(
-    ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, ic(TAB_IC[k], 15), label, (k === "backups" || k === "teleport") && newTag()))
+    ...Object.entries(TABS).map(([k, label]) => h("button", { class: "tab" + (k === tab ? " on" : ""), onclick: () => { tab = k; render(); } }, ic(TAB_IC[k], 15), label, (k === "backups" || k === "teleport" || k === "coaches") && newTag()))
   );
   const panel = $("panel");
-  panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, garages: garagesTab, cities: citiesTab, teleport: teleportTab, drivers: driversTab, cargo: cargoTab, freight: freightTab, backups: backupsTab }[tab]());
+  panel.replaceChildren(await { profile: profileTab, trucks: trucksTab, coaches: coachTab, garages: garagesTab, cities: citiesTab, teleport: teleportTab, drivers: driversTab, cargo: cargoTab, freight: freightTab, backups: backupsTab }[tab]());
 }
 
 function field(label, input, hint) {
@@ -412,7 +460,7 @@ function trucksTab() {
   if (!all.length) return h("p", { class: "dim" }, "No trucks or trailers found in this save.");
   const sorts = { name: (a, b) => a.name.localeCompare(b.name), wear: (a, b) => wearOf(b) - wearOf(a), odometer: (a, b) => b.odometer - a.odometer };
   const list = all.filter((v) => vehView === "all" || v.kind === vehView)
-    .sort((x, y) => (x.kind === y.kind ? 0 : x.kind === "truck" ? -1 : 1) || (y.current ? 1 : 0) - (x.current ? 1 : 0) || sorts[vehSort](x, y));
+    .sort((x, y) => (["truck", "coach", "trailer"].indexOf(x.kind) - ["truck", "coach", "trailer"].indexOf(y.kind)) || (y.current ? 1 : 0) - (x.current ? 1 : 0) || sorts[vehSort](x, y));
   const count = (k) => all.filter((v) => k === "all" || v.kind === k).length;
   const sortSel = h("select", { onchange: () => { vehSort = sortSel.value; render(); } },
     [["name", "Sort: name"], ["wear", "Sort: most worn"], ["odometer", "Sort: most driven"]].map(([k, l]) => h("option", { value: k, selected: k === vehSort }, l)));
@@ -430,12 +478,12 @@ function trucksTab() {
     const items = list.filter((v) => v.kind === kind);
     if (!items.length) return [];
     const count = h("small", { class: "count" }), cards = items.map((v) => [v, vehicleCard(v)]);
-    const head = h("h3", {}, ic(kind === "truck" ? "truck" : "box", 15), label, count), box = h("div", { class: "cards wide" }, cards.map(([, el]) => el));
+    const head = h("h3", {}, ic(kind === "truck" ? "truck" : kind === "coach" ? "bus" : "box", 15), label, count), box = h("div", { class: "cards wide" }, cards.map(([, el]) => el));
     sections.push({ cards, count, head, box });
     return [head, box];
   };
   const nothing = h("p", { class: "dim" }, "No truck or trailer matches your search.");
-  const grid = h("div", {}, ...section("truck", "Trucks"), ...section("trailer", "Trailers"), nothing);
+  const grid = h("div", {}, ...section("truck", "Trucks"), ...section("coach", "Coaches"), ...section("trailer", "Trailers"), nothing);
   const applyFind = () => {
     let total = 0;
     for (const { cards, count, head, box } of sections) {
@@ -485,7 +533,7 @@ function vehicleCard(x) {
   };
   const eff = (b) => (b.part ? (queuedPart(b.part) ? 0 : b.base) : fueled() ? 1 : b.base);
 
-  const trk = x.kind === "truck";
+  const trk = x.kind !== "trailer", coachBus = x.kind === "coach";
   const barEls = [
     trk && mkBar("Engine", x.engine, { part: "engine" }), trk && mkBar("Transmission", x.transmission, { part: "transmission" }), trk && mkBar("Cabin", x.cabin, { part: "cabin" }),
   ];
@@ -533,13 +581,13 @@ function vehicleCard(x) {
     curBtn.disabled = isCurrent();
     curBtn.textContent = tr(x.current ? "Current" : isCurrent() ? "Will be current" : "Set as current");
     undo.hidden = ownKeys().length === 0;
-    badgeBox.replaceChildren(...[isCurrent() && badge(x.current ? "Current" : "Current (unsaved)", "hq"), badge(trk ? "Truck" : "Trailer", x.kind)].filter(Boolean));
+    badgeBox.replaceChildren(...[isCurrent() && badge(x.current ? "Current" : "Current (unsaved)", "hq"), badge(coachBus ? "Coach" : trk ? "Truck" : "Trailer", x.kind)].filter(Boolean));
   };
   cardSyncs.add(sync);
 
   const card = h("div", { class: "card veh vband " + x.kind },
     h("div", { class: "vhead" },
-      h("div", { class: "vtitle" }, x.kind === "truck" ? logoTile("brand", truckBrand(x.name), x.name.split(" ")[0]) : brandTile(x.name.split(" ")[0]), h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail))), badgeBox),
+      h("div", { class: "vtitle" }, trk ? logoTile("brand", truckBrand(x.name), x.name.split(" ")[0]) : brandTile(x.name.split(" ")[0]), h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail))), badgeBox),
     h("div", { class: "vbody" },
     h("div", { class: "facts" },
       fact("Stored in", x.garage ? t("{a} garage", cityNm((x.garage_id || "").split(".").pop(), x.garage)) : "Not in a garage", !x.garage),
@@ -547,10 +595,10 @@ function vehicleCard(x) {
       fact("Driven", fmtDist(x.odometer))),
     !trk && h("div", { class: "fact" }, h("span", {}, "Carrying"), h("b", { class: x.cargo || x.cargo_mass ? "" : "dim" }, x.cargo ? `${x.cargo}${x.cargo_mass ? " · " + fmt(Math.round(x.cargo_mass)) + " kg" : ""}` : x.cargo_mass ? fmt(Math.round(x.cargo_mass)) + " kg" : "Empty")),
     h("div", { class: "bars" }, [...barEls, cargoBar, bodyBar, wheelBar, fuelBar].filter(Boolean)),
-    garageMover(x),
+    coachBus ? null : garageMover(x),
     h("div", { class: "card" }, h("span", {}, "License plate"), plate, plateColors),
-    h("div", { class: "row tight" }, repairBtn, fuelBtn, curBtn,
-      trk && h("button", { class: "ghost", title: "See every part, swap or remove tuning, copy this truck's setup to another truck", onclick: () => openParts(x) }, "Parts & tuning ", newTag()),
+    h("div", { class: "row tight" }, repairBtn, fuelBtn, coachBus ? null : curBtn,
+      x.kind === "truck" && h("button", { class: "ghost", title: "See every part, swap or remove tuning, copy this truck's setup to another truck", onclick: () => openParts(x) }, "Parts & tuning ", newTag()),
       h("button", { class: "ghost", title: "Copy this paint job so you can paste it on another truck or trailer", onclick: async () => {
         try { await navigator.clipboard.writeText(await invoke("copy_paint", { dir: cur.dir, id: x.id })); toast("Paint copied"); } catch (e) { toast(String(e), true); }
       } }, "Copy paint"),

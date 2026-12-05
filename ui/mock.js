@@ -18,6 +18,9 @@ if (!window.__TAURI__) {
       { id: "garage.roma", country: "italy", city: "Roma", code: "I", hq: false, status: 6, size: "Tiny", capacity: 1, vehicles: 0, drivers: 0, trailers: 0 },
       { id: "garage.madrid", country: "spain", city: "Madrid", code: "E", hq: false, status: 0, size: "Not owned", capacity: 0, vehicles: 0, drivers: 0, trailers: 0 },
     ],
+    coach: { experience: 2400, distance_km: 812, stops_found: 41, stops_total: 267,
+      skills: ["long_duty", "tight_schedule", "satisfaction_decrease", "low_acceleration", "satisfaction_increase", "ecodriving"].map((k, i) => [k, i % 3]),
+      services: [{ from_city: "berlin", to_city: "paris", passengers: 38, satisfaction: 0.82, km: 520, reward: 4100, xp: 380 }, { from_city: "duisburg", to_city: "berlin", passengers: 21, satisfaction: 1, km: 292, reward: 1900, xp: 210 }] },
     drivers: Array.from({ length: 60 }, (_, i) => ({
       id: "driver." + i, name: ["Adam F.", "Agnes D.", "Bronislaw E.", "Ian P.", "Cameron S.", "Richard O."][i % 6] + (i > 5 ? " " + i : ""),
       home: i % 3 ? ["Berlin", "Paris", "Roma", "Madrid"][i % 4] : "", hired: i === 1, status: i === 1 ? "hired" : i % 5 === 0 ? "offer" : "pool", truck: i === 1 ? "Volvo FH 2024" : null,
@@ -87,7 +90,7 @@ if (!window.__TAURI__) {
     remove_folder: ({ path }) => { folders.splice(folders.findIndex((f) => f.path === path), 1); },
     scan_profiles: () => [...folders.map((f, i) => ({ game: f.game, name: "Backup Profile " + (i + 1), path: f.path, steam: false, custom: true, saves: [{ dir: "s1", name: "autosave", kind: "autosave", title: "", modified: Date.now() / 1000 - 600 }] })),
       { game: "ETS2", name: "Sample Driver", path: "x", steam: true, custom: false, saves: [{ dir: "s1", name: "quicksave", kind: "quicksave", title: "", money: 1250000, xp: 48200, modified: Date.now() / 1000 - 7200 }, { dir: "s2", name: "3", kind: "manual", title: "Before the Calais job", money: 1190000, xp: 47000, modified: Date.now() / 1000 - 600, saved_at: Date.now() / 1000 - 40000 }, { dir: "s3", name: "autosave", kind: "autosave", title: "", money: 1250000, xp: 48200, modified: Date.now() / 1000 - 90000 }, { dir: "s4", name: "autosave_drive_2", kind: "autosave", title: "", money: 1243000, xp: 48100, modified: Date.now() / 1000 - 93000 }, { dir: "s5", name: "autosave_job_1", kind: "autosave", title: "", money: 1230000, xp: 47900, modified: Date.now() / 1000 - 99000 }] }],
-    load_save: () => structuredClone({ overview: db.overview, vehicles: db.vehicles, garages: db.garages, drivers: db.drivers }),
+    load_save: () => structuredClone({ overview: db.overview, vehicles: db.vehicles, garages: db.garages, drivers: db.drivers, coach: db.coach }),
     get_cities: () => structuredClone(db.cities).sort((a, b) => a.name.localeCompare(b.name)),
     profile_info: () => ({ name: "Sample Driver", company: "Sample Logistics", creation_time: 1700000000 }),
     rename_profile: () => "x", clone_profile: () => "x", set_company: () => null,
