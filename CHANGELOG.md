@@ -4,6 +4,8 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
+
+## 0.9.8 (2026-12-05)
 - Vehicles: **Refuel everything** fills every tank at once.
 - The **Trucks & trailers** tab is now called **Vehicles**.
 - Buses show their maker's logo from your game, or a bus icon when the game has none.
