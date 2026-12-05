@@ -968,19 +968,29 @@ function offerUpdate(v, preview = false, notes = "") {
   };
   b.onclick = openIt;
   // pop the dialog up by itself once the window is ready, unless this version was skipped
-  if (!preview && localStorage.getItem("tse-skip") !== v) setTimeout(openIt, 1500);
+  if (!preview && localStorage.getItem("tse-skip") !== v) setTimeout(openIt, 300);
   if (preview) openIt();
 }
-const UPDATE_EVERY = 10 * 60 * 1000, UPDATE_GAP = 2 * 60 * 1000;
+const UPDATE_EVERY = 3 * 60 * 1000, UPDATE_GAP = 60 * 1000, UPDATE_RETRY = [5000, 15000, 30000];
 let lastLook = 0, offeredVersion = null;
+let failedLooks = 0;
 async function lookForUpdate() {
   if (JSON.parse(localStorage.getItem("tse-settings") || "{}").autoCheck === false) return;
   if (Date.now() - lastLook < UPDATE_GAP) return; // switching windows must not ask GitHub again and again
   lastLook = Date.now();
+  const began = performance.now(), took = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
   try {
     const u = await rawInvoke("check_update");
+    // written to the log, so a late notice can be explained afterwards
+    logEvent("info", `update check: ${u ? u.version + " is available" : "up to date"} (${took()})`);
+    failedLooks = 0;
     if (u && u.version !== offeredVersion) { offeredVersion = u.version; offerUpdate(u.version, false, u.notes); }
-  } catch { /* offline, or no release published yet: try again later */ }
+  } catch (e) {
+    // offline, or the network is not up yet right after start: try again shortly, then at the usual pace
+    logEvent("warn", `update check failed after ${took()}: ${e}`);
+    const wait = UPDATE_RETRY[failedLooks++];
+    if (wait) setTimeout(() => { lastLook = 0; lookForUpdate(); }, wait);
+  }
 }
 
 if (!window.__TAURI__.mock) {
@@ -990,6 +1000,7 @@ if (!window.__TAURI__.mock) {
   lookForUpdate();
   setInterval(lookForUpdate, UPDATE_EVERY);
   addEventListener("focus", lookForUpdate);
+  addEventListener("online", () => { lastLook = 0; lookForUpdate(); });
 } else if (new URLSearchParams(location.search).get("update")) {
   // preview of the update flow with sample data
   setTimeout(() => { $("ver").textContent = "v0.9.1"; offerUpdate(new URLSearchParams(location.search).get("update"), false, SAMPLE_NOTES); }, 300);

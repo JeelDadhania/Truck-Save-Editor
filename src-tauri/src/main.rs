@@ -571,7 +571,8 @@ struct UpdateInfo {
 /// Returns the new version and its notes if an update is available.
 #[tauri::command]
 async fn check_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
-    let up = app.updater().map_err(|e| e.to_string())?;
+    // give up on a stuck request quickly, so the next try is not far away
+    let up = app.updater_builder().timeout(std::time::Duration::from_secs(10)).build().map_err(|e| e.to_string())?;
     Ok(up.check().await.map_err(|e| e.to_string())?.map(|u| UpdateInfo { version: u.version, notes: u.body.unwrap_or_default() }))
 }
 
