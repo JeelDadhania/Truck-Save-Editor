@@ -68,18 +68,18 @@ fn redact(text: &str) -> String {
 }
 
 /// True only in a development build; the update pop-up preview shortcut uses it.
-#[tauri::command]
+#[tauri::command(async)]
 fn is_debug() -> bool {
     cfg!(debug_assertions)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn log_event(level: String, msg: String) {
     log(&level.to_uppercase(), &msg.chars().take(2000).collect::<String>());
 }
 
 /// What a tester sends: version, system and the last lines of the log, with user names removed.
-#[tauri::command]
+#[tauri::command(async)]
 fn read_log() -> String {
     let body = LOG_FILE.get().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
     let lines: Vec<&str> = body.lines().collect();
@@ -87,7 +87,7 @@ fn read_log() -> String {
     redact(&format!("TruckWright v{}\nSystem: {} {}\n\n{}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, tail))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_log_folder() -> Result<(), String> {
     let dir = LOG_FILE.get().and_then(|p| p.parent()).ok_or("no log folder")?;
     std::process::Command::new("explorer").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
@@ -231,7 +231,7 @@ fn write_folders(app: &tauri::AppHandle, v: &[CustomFolder]) -> Result<(), Strin
     fs::write(f, serde_json::to_string_pretty(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn scan_profiles(app: tauri::AppHandle) -> Vec<Profile> {
     let mut out = vec![];
     for doc in documents() {
@@ -254,12 +254,12 @@ fn scan_profiles(app: tauri::AppHandle) -> Vec<Profile> {
     out
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_folders(app: tauri::AppHandle) -> Vec<CustomFolder> {
     read_folders(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn add_folder(app: tauri::AppHandle, path: String, game: String) -> Result<(), String> {
     if !GAMES.iter().any(|g| g.0 == game) {
         return Err("unknown game".into());
@@ -275,16 +275,37 @@ fn add_folder(app: tauri::AppHandle, path: String, game: String) -> Result<(), S
     write_folders(&app, &v)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let mut v = read_folders(&app);
     v.retain(|f| f.path != path);
     write_folders(&app, &v)
 }
 
-fn load(dir: &str) -> Result<Save, String> {
+fn read_save(dir: &str) -> Result<Save, String> {
     let bytes = fs::read(Path::new(dir).join("game.sii")).map_err(|e| format!("cannot read save: {e}"))?;
     Ok(Save(sii::read(&bytes)?))
+}
+
+/// The save opened last, kept so that every tab does not read and decrypt it again.
+type Opened = (PathBuf, std::time::SystemTime, u64, std::sync::Arc<Save>);
+static OPENED: std::sync::Mutex<Option<Opened>> = std::sync::Mutex::new(None);
+
+/// For reading only (edits start from `read_save`). Read again as soon as the file changes.
+fn load(dir: &str) -> Result<std::sync::Arc<Save>, String> {
+    let file = Path::new(dir).join("game.sii");
+    let meta = fs::metadata(&file).map_err(|e| format!("cannot read save: {e}"))?;
+    let (changed, size) = (meta.modified().map_err(|e| e.to_string())?, meta.len());
+    // held while reading, so tabs asking at the same time wait for one read
+    let mut opened = OPENED.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((path, at, len, save)) = opened.as_ref() {
+        if *path == file && *at == changed && *len == size {
+            return Ok(save.clone());
+        }
+    }
+    let save = std::sync::Arc::new(read_save(dir)?);
+    *opened = Some((file, changed, size, save.clone()));
+    Ok(save)
 }
 
 /// The installed game's folder, looked for in every Steam library.
@@ -468,7 +489,7 @@ async fn teleport_info(dir: String, game: String) -> Result<TeleportInfo, String
     Ok(TeleportInfo { state, places: found, map_error: String::new() })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_save(dir: String) -> Result<Everything, String> {
     let r = (|| -> Result<Everything, String> {
         let s = load(&dir)?;
@@ -482,10 +503,10 @@ fn load_save(dir: String) -> Result<Everything, String> {
 }
 
 /// Apply all edits to memory first; only touch the file if every edit worked.
-#[tauri::command]
+#[tauri::command(async)]
 fn apply_edits(dir: String, actions: Vec<Action>) -> Result<Everything, String> {
     let kinds: Vec<String> = actions.iter().map(|a| format!("{a:?}").split([' ', '(']).next().unwrap_or("").to_string()).collect();
-    let mut s = load(&dir)?;
+    let mut s = read_save(&dir)?;
     for a in &actions {
         if let Err(e) = s.apply(a) {
             log("ERROR", &format!("edit failed ({}): {e}", format!("{a:?}").split([' ', '(']).next().unwrap_or("")));
@@ -500,33 +521,33 @@ fn apply_edits(dir: String, actions: Vec<Action>) -> Result<Everything, String> 
     load_save(dir)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_cities(dir: String, game: String) -> Result<Vec<saveedit::CityInfo>, String> {
     Ok(load(&dir)?.cities(&game))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn profile_info(path: String) -> Result<saveedit::profile::ProfileInfo, String> {
     saveedit::profile::profile_info(Path::new(&path))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_profile(path: String, name: String) -> Result<String, String> {
     saveedit::profile::rename_profile(Path::new(&path), &name).map(|p| p.to_string_lossy().into())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clone_profile(path: String, name: String, full: bool) -> Result<String, String> {
     saveedit::profile::clone_profile(Path::new(&path), &name, full).map(|p| p.to_string_lossy().into())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_company(path: String, name: String) -> Result<(), String> {
     saveedit::profile::set_company(Path::new(&path), &name)
 }
 
 /// Make the game write readable saves (g_save_format 2). The game must be closed.
-#[tauri::command]
+#[tauri::command(async)]
 fn fix_save_format(game: String) -> Result<String, String> {
     let folder = GAMES.iter().find(|g| g.0 == game).ok_or("unknown game")?.1;
     for doc in documents() {
@@ -565,27 +586,27 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 /// Settings files (game options, controls, shifter layouts) a profile has.
-#[tauri::command]
+#[tauri::command(async)]
 fn settings_files(path: String) -> Vec<saveedit::profile::SettingsFile> {
     saveedit::profile::settings_files(Path::new(&path))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn copy_settings(from: String, to: String, names: Vec<String>) -> Result<usize, String> {
     saveedit::profile::copy_settings(Path::new(&from), Path::new(&to), &names)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn export_settings(path: String, names: Vec<String>, zip: String) -> Result<usize, String> {
     saveedit::profile::export_settings(Path::new(&path), &names, Path::new(&zip))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn zip_settings(zip: String) -> Result<Vec<saveedit::profile::SettingsFile>, String> {
     saveedit::profile::zip_settings(Path::new(&zip))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn import_settings(zip: String, to: String, names: Vec<String>) -> Result<usize, String> {
     saveedit::profile::import_settings(Path::new(&zip), Path::new(&to), &names)
 }
@@ -605,7 +626,7 @@ struct CustomLang {
 }
 
 /// Translation files the user made or edited (the old tool's "Make blank translation").
-#[tauri::command]
+#[tauri::command(async)]
 fn custom_langs(app: tauri::AppHandle) -> Vec<CustomLang> {
     let Ok(dir) = lang_dir(&app) else { return vec![] };
     let mut out: Vec<CustomLang> = fs::read_dir(dir)
@@ -625,7 +646,7 @@ fn custom_langs(app: tauri::AppHandle) -> Vec<CustomLang> {
     out
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_custom_lang(app: tauri::AppHandle, code: String) -> Result<String, String> {
     if !valid_lang_code(&code) {
         return Err("bad language code".into());
@@ -634,7 +655,7 @@ fn read_custom_lang(app: tauri::AppHandle, code: String) -> Result<String, Strin
 }
 
 /// Create a blank translation file for a language and show the folder. An existing file is never overwritten.
-#[tauri::command]
+#[tauri::command(async)]
 fn make_blank_translation(app: tauri::AppHandle, code: String, content: String) -> Result<String, String> {
     if !valid_lang_code(&code) {
         return Err("bad language code".into());
@@ -651,7 +672,7 @@ fn make_blank_translation(app: tauri::AppHandle, code: String, content: String) 
 }
 
 /// Open one of the project's own web pages in the browser. Anything else is refused.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_link(url: String) -> Result<(), String> {
     const OK: [&str; 4] = ["https://github.com/JeelDadhania/Truck-Save-Editor", "https://github.com/LIPtoH/TS-SE-Tool", "https://github.com/storytold/craft-launcher", "https://forum.scssoft.com"];
     if !OK.iter().any(|l| url == *l || url.starts_with(&format!("{l}/"))) || url.contains(['&', '"', ' ', '^', '|', '<', '>']) {
@@ -661,38 +682,38 @@ fn open_link(url: String) -> Result<(), String> {
 }
 
 /// Every part of a truck, and the parts that could replace them.
-#[tauri::command]
+#[tauri::command(async)]
 fn get_parts(dir: String, id: String) -> Result<saveedit::PartsView, String> {
     load(&dir)?.parts_view(&id)
 }
 
 /// A truck's whole setup as text for copy/paste.
-#[tauri::command]
+#[tauri::command(async)]
 fn copy_parts(dir: String, id: String) -> Result<String, String> {
     load(&dir)?.copy_parts(&id)
 }
 
 /// Paint of one vehicle as text for copy/paste.
-#[tauri::command]
+#[tauri::command(async)]
 fn copy_paint(dir: String, id: String) -> Result<String, String> {
     load(&dir)?.copy_paint(&id)
 }
 
 /// Companies, their job offers and cargo seeds, and the cargo/trailer catalog learned from this save.
-#[tauri::command]
+#[tauri::command(async)]
 fn get_market(dir: String) -> Result<saveedit::Market, String> {
     Ok(load(&dir)?.market())
 }
 
 /// The profile picture (avatar.png) as a data URL, or nothing if the profile has none.
-#[tauri::command]
+#[tauri::command(async)]
 fn get_avatar(path: String) -> Option<String> {
     let bytes = fs::read(Path::new(&path).join("avatar.png")).ok()?;
     Some(format!("data:image/png;base64,{}", B64.encode(bytes)))
 }
 
 /// Save a new profile picture. The UI sends a square PNG as base64; the old one is kept as a backup.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_avatar(path: String, png_base64: String) -> Result<(), String> {
     let bytes = B64.decode(png_base64.trim()).map_err(|_| "the image data is not valid".to_string())?;
     if bytes.len() < 8 || bytes[..8] != [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A] || bytes.len() > 2_000_000 {
@@ -706,7 +727,7 @@ fn set_avatar(path: String, png_base64: String) -> Result<(), String> {
 }
 
 /// Show a folder in File Explorer.
-#[tauri::command]
+#[tauri::command(async)]
 fn open_folder(path: String) -> Result<(), String> {
     if !Path::new(&path).is_dir() {
         return Err("that folder does not exist".into());
@@ -715,7 +736,7 @@ fn open_folder(path: String) -> Result<(), String> {
 }
 
 /// Write a readable text copy of the save next to it (the old tool's "Decrypt").
-#[tauri::command]
+#[tauri::command(async)]
 fn export_readable(dir: String) -> Result<String, String> {
     let s = load(&dir)?;
     let out = Path::new(&dir).join("game.readable.txt");
@@ -723,7 +744,7 @@ fn export_readable(dir: String) -> Result<String, String> {
     Ok(out.to_string_lossy().into())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_backups(dir: String) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(&dir)
         .into_iter()
@@ -737,7 +758,7 @@ fn list_backups(dir: String) -> Vec<String> {
 }
 
 /// Restores a backup; the current file is kept as a new backup first.
-#[tauri::command]
+#[tauri::command(async)]
 fn restore_backup(dir: String, name: String) -> Result<(), String> {
     if !name.starts_with(BACKUP_PREFIX) || name.contains(['/', '\\']) {
         return Err("not a backup file".into());

@@ -131,13 +131,15 @@ impl Save {
         let mut companies = vec![];
         let mut options: BTreeMap<String, BTreeMap<(String, String, i64, String, String), usize>> = BTreeMap::new();
         let mut distances: BTreeMap<(String, String), Distance> = BTreeMap::new();
+        // thousands of offers are looked up by name: searching the whole save for each one is slow
+        let by_name: HashMap<&str, &sii::Unit> = self.0.units.iter().map(|u| (u.name.as_str(), u)).collect();
 
         for c in self.0.units.iter().filter(|u| u.class == "company") {
             let Some((key, city)) = split_company(&c.name) else { continue };
             let ids = c.array("job_offer");
             let mut offers = vec![];
             for (slot, jid) in ids.iter().enumerate() {
-                let Some(j) = self.0.unit_by_name(jid) else { continue };
+                let Some(j) = by_name.get(jid) else { continue };
                 let target = sii::unquote(j.get("target").unwrap_or("\"\""));
                 let empty = target.is_empty() || j.get("expiration_time") == Some(EMPTY);
                 let cargo_id = j.get("cargo").unwrap_or("null").to_string();

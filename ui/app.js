@@ -149,7 +149,6 @@ function renderProfiles() {
   const menu = h("div", { class: "pmenu", hidden: true },
     profiles.map((p) => h("button", { class: "pitem" + (p === sel ? " on" : ""), onclick: () => { selPath = p.path; renderProfiles(); } }, profileLabel(p), h("small", {}, `${p.saves.length} ${tr("saves")}`))));
   const pick = h("button", { class: "pick", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, profileLabel(sel), h("span", { class: "chev" }, "▾"));
-  document.addEventListener("click", () => (menu.hidden = true), { once: true });
   list.replaceChildren(...[
     h("div", { class: "sidehead" }, h("h3", {}, "Profile"), h("button", { class: "ghost small", onclick: () => openProfile(sel) }, "Profile settings")),
     h("div", { class: "pickwrap" }, pick, menu),
@@ -648,7 +647,6 @@ function fillTeleport(box, { state, places, map_error }, countries) {
     menu.append(search, list);
     const open = h("button", { class: "pick", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; if (!menu.hidden) { fill(); search.focus(); } } },
       h("span", { class: "plabel" }, flag(tpCity), h("b", { class: "pname" }, cityName(tpCity)), h("small", { class: "dim" }, countries.get(tpCity) ? countryName(countries.get(tpCity)) : "")), h("span", { class: "chev" }, "▾"));
-    document.addEventListener("click", () => (menu.hidden = true));
     return h("div", { class: "pickwrap" }, open, menu);
   };
 

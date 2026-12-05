@@ -512,3 +512,6 @@ input.platetext.painted { padding-left: 10px !important; padding-right: 10px !im
 
 /* coach career */
 .coachskill { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 0; }
+
+/* long lists: cards that are off screen are not laid out or painted */
+.cards > .card.veh { content-visibility: auto; contain-intrinsic-size: auto 640px; }

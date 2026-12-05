@@ -132,10 +132,12 @@ function flagSelect(items, value, onpick) {
     menu.replaceChildren(...items.map((i) => h("button", { class: "pitem" + (i.value === value ? " on" : ""), onclick: () => { value = i.value; menu.hidden = true; draw(); onpick(i.value); } }, h("span", { class: "plabel" }, ...face(i)))));
     wrap.replaceChildren(btn, menu);
   };
-  document.addEventListener("click", () => (menu.hidden = true));
   draw();
   return wrap;
 }
+
+// a click anywhere else closes every open dropdown
+document.addEventListener("click", () => document.querySelectorAll(".pmenu").forEach((m) => (m.hidden = true)));
 
 // Window controls: the window has no system title bar, the top bar does its job
 (function () {
