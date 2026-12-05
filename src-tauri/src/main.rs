@@ -422,6 +422,13 @@ async fn warm_map(game: String) {
     let _ = places(&game);
 }
 
+/// Where every company yard is on the map ("company.city" -> x, z), to estimate road distances.
+#[tauri::command]
+async fn map_points(game: String) -> std::collections::HashMap<String, (f32, f32)> {
+    // without the game there is nothing to estimate from, and the distance is typed by hand
+    places(&game).map(|m| m.companies.iter().map(|((city, company), p)| (format!("{company}.{city}"), (p.x, p.z))).collect()).unwrap_or_default()
+}
+
 /// The teleport state of a save, and every company and garage of the save that the map shows.
 #[tauri::command]
 async fn teleport_info(dir: String, game: String) -> Result<TeleportInfo, String> {
@@ -761,7 +768,7 @@ fn main() {
         })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug, teleport_info, warm_map, logos])
+        .invoke_handler(tauri::generate_handler![scan_profiles, get_folders, add_folder, remove_folder, load_save, apply_edits, get_cities, profile_info, rename_profile, clone_profile, set_company, fix_save_format, check_update, install_update, settings_files, copy_settings, export_settings, zip_settings, import_settings, custom_langs, read_custom_lang, make_blank_translation, open_link, get_parts, copy_parts, copy_paint, get_market, get_avatar, set_avatar, open_folder, export_readable, list_backups, restore_backup, log_event, read_log, open_log_folder, is_debug, teleport_info, warm_map, map_points, logos])
         .run(tauri::generate_context!())
         .expect("error while running app");
 }

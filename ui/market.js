@@ -3,9 +3,35 @@ let marketCache = null;
 async function loadMarket() {
   if (!marketCache || marketCache.dir !== cur.dir || marketCache.data === null) {
     marketCache = { dir: cur.dir, data: await invoke("get_market", { dir: cur.dir }), countries: new Map() };
+    marketCache.points = await invoke("map_points", { game: cur.game }).catch(() => ({})) || {};
+    marketCache.perUnit = kmPerUnit(marketCache.data, marketCache.points);
     try { (await invoke("get_cities", { dir: cur.dir, game: cur.game })).forEach((c) => marketCache.countries.set(c.id, c.country)); } catch {}
   }
   return marketCache.data;
+}
+// Road km per map unit in a straight line: the middle value over every offer the save already holds
+const lineBetween = (a, b) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0);
+function kmPerUnit(m, points) {
+  const ratios = [];
+  for (const c of m.companies) for (const o of c.offers) {
+    const line = lineBetween(points[`${c.key}.${c.city_id}`], points[o.target]);
+    // very short hops wind too much to say anything about long roads
+    if (!o.empty && o.distance > 0 && line > 3000) ratios.push(o.distance / line);
+  }
+  ratios.sort((a, b) => a - b);
+  return ratios.length >= 20 ? ratios[ratios.length >> 1] : 0;
+}
+// Estimated road distance between two "company.city" yards; 0 when it cannot be told
+function estimateKm(from, to) {
+  const line = from === to ? 0 : lineBetween(marketCache?.points?.[from], marketCache?.points?.[to]);
+  return line && marketCache.perUnit ? Math.max(1, Math.round(line * marketCache.perUnit)) : 0;
+}
+// The middle of the distances the save holds between two cities (either direction, any company); 0 if none
+function cityPairKm(m, a, b) {
+  if (a === b) return 0;
+  const cityOf = (target) => target.slice(target.indexOf(".") + 1);
+  const v = m.distances.filter((d) => d.km > 0 && ((d.from_city === a && cityOf(d.to) === b) || (d.from_city === b && cityOf(d.to) === a))).map((d) => d.km).sort((x, y) => x - y);
+  return v.length ? v[v.length >> 1] : 0;
 }
 const countryOfCity = (id) => marketCache?.countries?.get(id) || "";
 const hm = (min) => (min < 0 ? "overdue" : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} m`);
@@ -97,13 +123,19 @@ async function freightTab() {
   const target = dst ? `${dst.key}.${dst.city_id}` : "";
   const known = src && m.distances.find((d) => d.from_city === src.city_id && d.to === target);
 
+  const sameCo = src && src.id === dst?.id;
+  const between = !known && !sameCo && src && dst ? cityPairKm(m, src.city_id, dst.city_id) : 0;
+  const guess = !known && !between && src && dst ? estimateKm(`${src.key}.${src.city_id}`, target) : 0;
+  const autoKm = known?.km || between || guess;
+
   const mk = (opts, value, onpick, cls) => { const s = h("select", { class: cls, onchange: () => onpick(s.value) }, opts); s.value = value ?? ""; return s; };
   const rerender = () => render();
-  const kmInput = h("input", { type: "number", min: 1, max: 20000, value: fm.km !== "" ? fm.km : known ? known.km : "", placeholder: "km", oninput: () => { fm.km = kmInput.value === "" ? "" : +kmInput.value; } });
+  const kmInput = h("input", { type: "number", min: 1, max: 20000, value: fm.km !== "" ? fm.km : autoKm || "", placeholder: "km", oninput: () => { fm.km = kmInput.value === "" ? "" : +kmInput.value; } });
   const add = (job) => {
-    const j = job || { company: src?.id, target, cargo: fm.cargo, opt: cargo?.options[fm.opt], urgency: fm.urgency, hours: fm.hours, km: +kmInput.value || known?.km || 0, ferry_time: known?.ferry_time || 0, ferry_price: known?.ferry_price || 0 };
+    const j = job || { company: src?.id, target, cargo: fm.cargo, opt: cargo?.options[fm.opt], urgency: fm.urgency, hours: fm.hours, km: +kmInput.value || autoKm || 0, ferry_time: known?.ferry_time || 0, ferry_price: known?.ferry_price || 0 };
     if (!j.company || !j.target || !j.opt) return toast("Choose a source, destination, cargo and trailer first", true);
-    if (!(j.km > 0)) return toast("Enter the distance in km: this save has no record of that route", true);
+    if (j.target === `${src?.key}.${src?.city_id}`) return toast("Choose a destination other than the source company", true);
+    if (!(j.km > 0)) return toast("Enter the distance in km: it could not be worked out for this route", true);
     const have = fm.jobs.filter((x) => x.company === j.company).length;
     const comp = m.companies.find((c) => c.id === j.company);
     if (have >= comp.slots) return toast(t("{a} only has {b} offer slots", coName(comp), comp.slots), true);
@@ -154,7 +186,7 @@ async function freightTab() {
         h("label", { class: "inline" }, "Urgency ", mk(URGENCY.map((u, i) => h("option", { value: i }, u)), fm.urgency, (v) => { fm.urgency = +v; })),
         h("label", { class: "inline" }, "Expires in (hours) ", h("input", { type: "number", min: 1, max: 720, value: fm.hours, oninput: (e) => { fm.hours = +e.target.value || 72; } })),
         h("label", { class: "inline" }, "Distance (km) ", kmInput),
-        h("small", { class: "dim" }, known ? tr(`Known route: ${known.km} km${known.ferry_time ? " by ferry" : ""}`) : "This save has no record of this route: enter the distance."))),
+        h("small", { class: "dim" }, known ? tr(`Known route: ${known.km} km${known.ferry_time ? " by ferry" : ""}`) : between ? "From jobs between these two cities in your save." : guess ? "Estimated from the map, so only approximate. You can change it." : src && src.id === dst?.id ? "Choose a destination other than the source company." : "This route is not known and could not be estimated: enter the distance."))),
     h("div", { class: "row" },
       h("button", { onclick: () => add() }, "Add job to list"),
       h("button", { class: "ghost", onclick: random }, "Random job from this source"),
