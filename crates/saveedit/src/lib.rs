@@ -90,6 +90,27 @@ pub fn fmt_f32(v: f32) -> String {
     }
 }
 
+/// The tags the game's own screens use to fill an area with one colour, and plate files use to colour text.
+const FILL_TAG: &str = "<img src=/material/ui/white.mat color=";
+const TEXT_TAG: &str = "<color value=";
+
+/// "#rrggbb" -> the game's "FFBBGGRR" (it writes colours blue first).
+fn game_color(hex: &str) -> Result<String> {
+    let h = hex.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit())).ok_or("a colour must look like #rrggbb")?;
+    Ok(format!("FF{}{}{}", &h[4..6], &h[2..4], &h[0..2]).to_uppercase())
+}
+
+/// The colour written right after `tag`, back as "#rrggbb"; see-through colours do not count.
+fn color_after(raw: &str, tag: &str) -> Option<String> {
+    let v = raw.split_once(tag)?.1.get(..8)?;
+    (v.starts_with("FF") && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}{}{}", &v[6..8], &v[4..6], &v[2..4]).to_lowercase())
+}
+
+/// (text colour, plate colour) of a stored plate.
+pub(crate) fn plate_colors(raw: &str) -> (Option<String>, Option<String>) {
+    (color_after(raw, TEXT_TAG), color_after(raw, FILL_TAG))
+}
+
 /// Plate text without its country suffix and formatting tags (`<img ...>` etc become a space).
 pub(crate) fn plain_plate(raw: &str) -> String {
     let text = raw.rsplit_once('|').map_or(raw, |x| x.0);
@@ -251,15 +272,27 @@ impl Save {
         Ok(())
     }
 
-    /// Replaces the plate text (keeping the country). Special plate formatting is replaced by plain text.
-    pub fn set_plate(&mut self, id: &str, text: &str) -> Result<()> {
+    /// Replaces the plate text (keeping the country), optionally with a text colour and a plate colour
+    /// ("#rrggbb"). Other special formatting of the old plate is dropped.
+    pub fn set_plate(&mut self, id: &str, text: &str, color: Option<&str>, fill: Option<&str>) -> Result<()> {
         if text.contains('|') || text.contains('<') || text.contains('>') {
             return Err("plate cannot contain | < or >".into());
         }
         let u = self.named_mut(id)?;
         let old = sii::unquote(u.get("license_plate").ok_or("vehicle has no plate")?);
         let country = old.rsplit_once('|').map(|x| x.1).unwrap_or("");
-        u.set("license_plate", sii::quote(&format!("{text}|{country}")));
+        let mut plate = text.to_string();
+        if color.is_some() || fill.is_some() {
+            let ink = match color {
+                Some(c) => format!("{TEXT_TAG}{}>", game_color(c)?),
+                None => format!("{TEXT_TAG}FF000000>"),
+            };
+            plate = format!("<align hstyle=center vstyle=center>{ink}{text}</color></align>");
+            if let Some(f) = fill {
+                plate = format!("{FILL_TAG}{} xscale=stretch yscale=stretch><ret>{plate}", game_color(f)?);
+            }
+        }
+        u.set("license_plate", sii::quote(&format!("{plate}|{country}")));
         Ok(())
     }
 
@@ -293,7 +326,14 @@ pub enum Action {
     RepairAll,
     Repair { id: String },
     Refuel { id: String },
-    SetPlate { id: String, text: String },
+    SetPlate {
+        id: String,
+        text: String,
+        #[serde(default)]
+        color: Option<String>,
+        #[serde(default)]
+        fill: Option<String>,
+    },
     SetGarageSize { id: String, status: i64 },
     SetDriverSkill { id: String, key: String, value: i64 },
     MaxAllDrivers,
@@ -327,7 +367,7 @@ impl Save {
             Action::RepairAll => Ok(self.repair_all()),
             Action::Repair { id } => self.repair(id),
             Action::Refuel { id } => self.refuel(id),
-            Action::SetPlate { id, text } => self.set_plate(id, text),
+            Action::SetPlate { id, text, color, fill } => self.set_plate(id, text, color.as_deref(), fill.as_deref()),
             Action::SetGarageSize { id, status } => self.set_garage_size(id, *status),
             Action::SetDriverSkill { id, key, value } => self.set_driver_skill(id, key, *value),
             Action::MaxAllDrivers => Ok(self.max_all_drivers()),
@@ -504,7 +544,7 @@ driver_ai : _nameless.d1 {
         assert!(v[0].engine > 0.0 && v[0].fuel.unwrap() < 1.0);
         s.repair_all();
         s.refuel("_nameless.t1").unwrap();
-        s.set_plate("_nameless.t1", "HELLO").unwrap();
+        s.set_plate("_nameless.t1", "HELLO", None, None).unwrap();
         let v = s.vehicles();
         assert_eq!((v[0].engine, v[0].chassis, v[1].chassis), (0.0, 0.0, 0.0));
         assert_eq!(v[0].fuel, Some(1.0));
@@ -764,15 +804,28 @@ uset g_save_format \"2\"
     }
 
     #[test]
+    fn plate_colours_are_written_blue_first_and_read_back() {
+        let mut s = save();
+        s.set_plate("_nameless.t1", "HELLO", Some("#ff0000"), Some("#ac2e3e")).unwrap();
+        let raw = s.0.unit_by_name("_nameless.t1").unwrap().get("license_plate").unwrap().to_string();
+        assert!(raw.contains("color=FF3E2EAC") && raw.contains("<color value=FF0000FF>HELLO") && raw.ends_with("|germany\""), "{raw}");
+        let v = &s.vehicles()[0];
+        assert_eq!((v.plate.as_str(), v.plate_color.as_deref(), v.plate_fill.as_deref()), ("HELLO", Some("#ff0000"), Some("#ac2e3e")));
+        assert!(s.set_plate("_nameless.t1", "A", Some("red"), None).is_err());
+        s.set_plate("_nameless.t1", "A", None, None).unwrap();
+        assert_eq!((s.vehicles()[0].plate_color.clone(), s.vehicles()[0].plate_fill.clone()), (None, None));
+    }
+
+    #[test]
     fn plate_markup_is_hidden_and_replaced() {
         assert_eq!(plain_plate("DU<offset hshift=4><img src=/x.mat>BU 232|germany"), "DU BU 232");
         let mut s = save();
         s.0.unit_mut("vehicle").unwrap().set("license_plate", "\"DU<img src=/a.mat>BU 1|germany\"");
         assert_eq!(s.vehicles()[0].plate, "DU BU 1");
-        s.set_plate("_nameless.t1", "HELLO").unwrap();
+        s.set_plate("_nameless.t1", "HELLO", None, None).unwrap();
         assert_eq!(s.vehicles()[0].plate, "HELLO");
         assert_eq!(s.0.unit_by_name("_nameless.t1").unwrap().get("license_plate"), Some("\"HELLO|germany\""));
-        assert!(s.set_plate("_nameless.t1", "a<b").is_err());
+        assert!(s.set_plate("_nameless.t1", "a<b", None, None).is_err());
     }
 
     #[test]

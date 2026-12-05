@@ -118,7 +118,7 @@ if (!window.__TAURI__) {
         else if (a.do === "repair_all") db.vehicles.forEach((x) => Object.assign(x, wear(0, 0, 0, 0), { wheels: 0 }));
         else if (a.do === "repair" && v) Object.assign(v, wear(0, 0, 0, 0), { wheels: 0 });
         else if (a.do === "refuel" && v) v.fuel = 1;
-        else if (a.do === "set_plate" && v) v.plate = a.text;
+        else if (a.do === "set_plate" && v) Object.assign(v, { plate: a.text, plate_color: a.color, plate_fill: a.fill });
         else if (a.do === "set_visited") db.cities.filter((c) => a.ids.includes(c.id)).forEach((c) => (c.visited = a.visited));
         else if (a.do === "set_garage_size") {
           const g = db.garages.find((x) => x.id === a.id);

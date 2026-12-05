@@ -443,6 +443,9 @@ pub struct VehicleInfo {
     pub name: String,
     pub detail: String,
     pub plate: String,
+    /// "#rrggbb" when the plate has its own text or background colour
+    pub plate_color: Option<String>,
+    pub plate_fill: Option<String>,
     pub current: bool,
     pub garage: Option<String>,
     pub garage_id: Option<String>,
@@ -514,12 +517,16 @@ impl Save {
         } else {
             String::new()
         };
+        let raw_plate = sii::unquote(u.get("license_plate").unwrap_or(""));
+        let (plate_color, plate_fill) = crate::plate_colors(&raw_plate);
         Some(VehicleInfo {
             id: id.into(),
             kind,
             name,
             detail,
-            plate: plain_plate(&sii::unquote(u.get("license_plate").unwrap_or(""))),
+            plate: plain_plate(&raw_plate),
+            plate_color,
+            plate_fill,
             current: is("my_truck") || is("my_trailer") || is("assigned_truck") || is("assigned_trailer"),
             garage,
             garage_id,

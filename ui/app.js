@@ -494,7 +494,22 @@ function vehicleCard(x) {
   const wheelBar = mkBar("Wheels", x.wheels, { part: "wheels" });
   const fuelBar = x.fuel != null && mkBar("Fuel", x.fuel, { good: true });
 
-  const plate = h("input", { value: x.plate, maxLength: 12, oninput: () => queue("plate:" + x.id, { do: "set_plate", id: x.id, text: plate.value }) });
+  // the plate: its text, and optionally a text colour and a plate colour, shown as it is typed
+  const queuedPlate = pending.get("plate:" + x.id);
+  let ink = (queuedPlate ? queuedPlate.color : x.plate_color) || "", fill = (queuedPlate ? queuedPlate.fill : x.plate_fill) || "";
+  const plate = h("input", { class: "platetext", value: queuedPlate ? queuedPlate.text : x.plate, maxLength: 12, oninput: () => setPlate() });
+  const inkBox = h("input", { type: "color", value: ink || "#000000", oninput: () => { ink = inkBox.value; setPlate(); } });
+  const fillBox = h("input", { type: "color", value: fill || "#ffffff", oninput: () => { fill = fillBox.value; setPlate(); } });
+  const plainBtn = h("button", { class: "ghost small", onclick: () => { ink = fill = ""; inkBox.value = "#000000"; fillBox.value = "#ffffff"; setPlate(); } }, "Default colors");
+  const paintPlate = () => {
+    plate.style.setProperty("color", ink || (fill ? "#000000" : ""), "important");
+    plate.style.setProperty("background", fill, "important");
+    plate.classList.toggle("painted", !!(ink || fill));
+    plainBtn.disabled = !ink && !fill;
+  };
+  const setPlate = () => { queue("plate:" + x.id, { do: "set_plate", id: x.id, text: plate.value, color: ink || null, fill: fill || null }); paintPlate(); };
+  paintPlate();
+  const plateColors = h("div", { class: "platecolors" }, h("label", {}, inkBox, "Text color"), h("label", {}, fillBox, "Plate color"), plainBtn);
   const fact = (k, v, dim) => h("div", { class: "fact" }, h("span", {}, k), h("b", { class: dim ? "dim" : "" }, v));
 
   const repairBtn = h("button", { class: "ghost", onclick: () => { queue("repair:" + x.id, { do: "repair", id: x.id }); syncCards(); } }, ic("wrench", 14), "Repair all parts");
@@ -533,7 +548,7 @@ function vehicleCard(x) {
     !trk && h("div", { class: "fact" }, h("span", {}, "Carrying"), h("b", { class: x.cargo || x.cargo_mass ? "" : "dim" }, x.cargo ? `${x.cargo}${x.cargo_mass ? " · " + fmt(Math.round(x.cargo_mass)) + " kg" : ""}` : x.cargo_mass ? fmt(Math.round(x.cargo_mass)) + " kg" : "Empty")),
     h("div", { class: "bars" }, [...barEls, cargoBar, bodyBar, wheelBar, fuelBar].filter(Boolean)),
     garageMover(x),
-    field("License plate", plate),
+    h("div", { class: "card" }, h("span", {}, "License plate"), plate, plateColors),
     h("div", { class: "row tight" }, repairBtn, fuelBtn, curBtn,
       trk && h("button", { class: "ghost", title: "See every part, swap or remove tuning, copy this truck's setup to another truck", onclick: () => openParts(x) }, "Parts & tuning ", newTag()),
       h("button", { class: "ghost", title: "Copy this paint job so you can paste it on another truck or trailer", onclick: async () => {

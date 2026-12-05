@@ -4,6 +4,7 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
+- License plates: pick a **text color** and a **plate color** next to the plate text, with a preview. New and not yet checked in the game, so try it on a copy of your save.
 - Trucks & trailers: a search box finds a truck or trailer by its name or license plate.
 
 ## 0.9.7 (2026-12-05)
