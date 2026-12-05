@@ -4,6 +4,7 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
+- **For testers:** Teleport, unlocking dealers and recruitment agencies, and the new freight jobs have not been checked in the game yet. Please try them on a copy of your save and report what happens (Help, then Report a problem).
 - Freight market: the distance is filled in for you. It uses what your save knows about the route or the two cities, and otherwise gives a rough estimate from your installed map.
 - Company and truck brand logos, read from your own installed game (nothing from the game is shipped with the program). They show on truck cards, the cargo and freight markets and the Teleport tab; without the game, lettered tiles stay.
 - Updates are noticed while the program is open: it looks at start, then every 10 minutes and when you come back to the window, so you no longer have to close and reopen it.
