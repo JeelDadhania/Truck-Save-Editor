@@ -371,7 +371,7 @@ function drawCoachJobs(box, all) {
 
 // ---------- tabs ----------
 const TAB_IC = { profile: "user", trucks: "truck", coaches: "bus", garages: "garage", cities: "pin", teleport: "flag", drivers: "people", cargo: "box", freight: "route", backups: "backup" };
-const TABS = { profile: "Profile", trucks: "Trucks & trailers", coaches: "Coaches", garages: "Garages", cities: "Cities", teleport: "Teleport", drivers: "Drivers", cargo: "Cargo market", freight: "Freight market", backups: "Backups" };
+const TABS = { profile: "Profile", trucks: "Vehicles", coaches: "Coaches", garages: "Garages", cities: "Cities", teleport: "Teleport", drivers: "Drivers", cargo: "Cargo market", freight: "Freight market", backups: "Backups" };
 
 async function render() {
   onPending = null;
@@ -554,13 +554,26 @@ function trucksTab() {
   const all = cur.data.vehicles;
   if (!all.length) return h("p", { class: "dim" }, "No trucks or trailers found in this save.");
   const sorts = { name: (a, b) => a.name.localeCompare(b.name), wear: (a, b) => wearOf(b) - wearOf(a), odometer: (a, b) => b.odometer - a.odometer };
-  const list = all.filter((v) => vehView === "all" || v.kind === vehView)
-    .sort((x, y) => (["truck", "coach", "trailer"].indexOf(x.kind) - ["truck", "coach", "trailer"].indexOf(y.kind)) || (y.current ? 1 : 0) - (x.current ? 1 : 0) || sorts[vehSort](x, y));
-  const count = (k) => all.filter((v) => k === "all" || v.kind === k).length;
+  const group = (v) => (v.bus ? "bus" : v.kind);
+  const list = all.filter((v) => vehView === "all" || group(v) === vehView)
+    .sort((x, y) => (["truck", "bus", "trailer"].indexOf(group(x)) - ["truck", "bus", "trailer"].indexOf(group(y))) || (y.current ? 1 : 0) - (x.current ? 1 : 0) || sorts[vehSort](x, y));
+  const count = (k) => all.filter((v) => k === "all" || group(v) === k).length;
   const sortSel = h("select", { onchange: () => { vehSort = sortSel.value; render(); } },
     [["name", "Sort: name"], ["wear", "Sort: most worn"], ["odometer", "Sort: most driven"]].map(([k, l]) => h("option", { value: k, selected: k === vehSort }, l)));
   const repairAllBtn = h("button", { onclick: () => { if (pending.has("repair_all")) unqueue("repair_all"); else queue("repair_all", { do: "repair_all" }); syncCards(); } });
+  // one refuel per vehicle with a part-empty tank, so each card shows it and can undo its own
+  const thirsty = all.filter((v) => v.fuel != null && v.fuel < 0.995);
+  const fuelQueued = () => thirsty.length > 0 && thirsty.every((v) => pending.has("refuel:" + v.id));
+  const fuelAllBtn = h("button", { onclick: () => {
+    const undo = fuelQueued();
+    for (const v of thirsty) if (undo) pending.delete("refuel:" + v.id); else queue("refuel:" + v.id, { do: "refuel", id: v.id });
+    refreshApply(); syncCards();
+  } });
   syncGlobal = () => {
+    fuelAllBtn.replaceChildren(...(fuelQueued() ? ["Undo refuel everything"] : ["Refuel everything ", newTag()]));
+    fuelAllBtn.className = fuelQueued() ? "ghost" : "";
+    fuelAllBtn.disabled = !thirsty.length;
+    fuelAllBtn.title = fuelAllBtn.disabled ? "Every tank is already full" : "";
     const queued = pending.has("repair_all");
     repairAllBtn.replaceChildren(...(queued ? ["Undo repair everything"] : ["Repair everything ", newTag()]));
     repairAllBtn.className = queued ? "ghost" : "";
@@ -570,15 +583,15 @@ function trucksTab() {
   // cards are built once; searching only shows and hides them, so the search box keeps the cursor
   const sections = [];
   const section = (kind, label) => {
-    const items = list.filter((v) => v.kind === kind);
+    const items = list.filter((v) => group(v) === kind);
     if (!items.length) return [];
     const count = h("small", { class: "count" }), cards = items.map((v) => [v, vehicleCard(v)]);
-    const head = h("h3", {}, ic(kind === "truck" ? "truck" : kind === "coach" ? "bus" : "box", 15), label, count), box = h("div", { class: "cards wide" }, cards.map(([, el]) => el));
+    const head = h("h3", {}, ic(kind === "trailer" ? "box" : kind, 15), label, count), box = h("div", { class: "cards wide" }, cards.map(([, el]) => el));
     sections.push({ cards, count, head, box });
     return [head, box];
   };
-  const nothing = h("p", { class: "dim" }, "No truck or trailer matches your search.");
-  const grid = h("div", {}, ...section("truck", "Trucks"), ...section("coach", "Coaches"), ...section("trailer", "Trailers"), nothing);
+  const nothing = h("p", { class: "dim" }, "Nothing matches your search.");
+  const grid = h("div", {}, ...section("truck", "Trucks"), ...section("bus", "Buses"), ...section("trailer", "Trailers"), nothing);
   const applyFind = () => {
     let total = 0;
     for (const { cards, count, head, box } of sections) {
@@ -594,10 +607,10 @@ function trucksTab() {
   applyFind();
   syncCards();
   return h("div", {},
-    note("Your company's trucks and trailers. Click a wrench or Repair and the bar fills up to show the result. Nothing is final until you press Save changes, and Undo takes it back."),
+    note("Your company's trucks, buses and trailers. Click a wrench or Repair and the bar fills up to show the result. Nothing is final until you press Save changes, and Undo takes it back."),
     h("div", { class: "row" },
-      seg([["all", `All (${count("all")})`], ["truck", `Trucks (${count("truck")})`], ["trailer", `Trailers (${count("trailer")})`]], vehView, (k) => { vehView = k; render(); }),
-      sortSel, findBox, repairAllBtn),
+      seg([["all", `All (${count("all")})`], ["truck", `Trucks (${count("truck")})`], ["bus", `Buses (${count("bus")})`], ["trailer", `Trailers (${count("trailer")})`]], vehView, (k) => { vehView = k; render(); }),
+      sortSel, findBox, repairAllBtn, fuelAllBtn),
     grid);
 }
 
@@ -676,7 +689,7 @@ function vehicleCard(x) {
     curBtn.disabled = isCurrent();
     curBtn.textContent = tr(x.current ? "Current" : isCurrent() ? "Will be current" : "Set as current");
     undo.hidden = ownKeys().length === 0;
-    badgeBox.replaceChildren(...[isCurrent() && badge(x.current ? "Current" : "Current (unsaved)", "hq"), badge(coachBus ? "Coach" : trk ? "Truck" : "Trailer", x.kind)].filter(Boolean));
+    badgeBox.replaceChildren(...[isCurrent() && badge(x.current ? "Current" : "Current (unsaved)", "hq"), badge(x.bus ? "Bus" : trk ? "Truck" : "Trailer", trk ? "truck" : "trailer")].filter(Boolean));
   };
   cardSyncs.add(sync);
 
@@ -685,15 +698,15 @@ function vehicleCard(x) {
       h("div", { class: "vtitle" }, trk ? logoTile("brand", truckBrand(x.name), x.name.split(" ")[0]) : brandTile(x.name.split(" ")[0]), h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail))), badgeBox),
     h("div", { class: "vbody" },
     h("div", { class: "facts" },
-      fact("Stored in", x.garage ? t("{a} garage", cityNm((x.garage_id || "").split(".").pop(), x.garage)) : "Not in a garage", !x.garage),
-      fact("Driver", x.driver || "Nobody", !x.driver),
+      !coachBus && fact("Stored in", x.garage ? t("{a} garage", cityNm((x.garage_id || "").split(".").pop(), x.garage)) : "Not in a garage", !x.garage),
+      !coachBus && fact("Driver", x.driver || "Nobody", !x.driver),
       fact("Driven", fmtDist(x.odometer))),
     !trk && h("div", { class: "fact" }, h("span", {}, "Carrying"), h("b", { class: x.cargo || x.cargo_mass ? "" : "dim" }, x.cargo ? `${x.cargo}${x.cargo_mass ? " · " + fmt(Math.round(x.cargo_mass)) + " kg" : ""}` : x.cargo_mass ? fmt(Math.round(x.cargo_mass)) + " kg" : "Empty")),
     h("div", { class: "bars" }, [...barEls, cargoBar, bodyBar, wheelBar, fuelBar].filter(Boolean)),
     coachBus ? null : garageMover(x),
     h("div", { class: "card" }, h("span", {}, "License plate"), plate, plateColors),
     h("div", { class: "row tight" }, repairBtn, fuelBtn, coachBus ? null : curBtn,
-      x.kind === "truck" && h("button", { class: "ghost", title: "See every part, swap or remove tuning, copy this truck's setup to another truck", onclick: () => openParts(x) }, "Parts & tuning ", newTag()),
+      trk && h("button", { class: "ghost", title: "See every part, swap or remove tuning, copy this truck's setup to another truck", onclick: () => openParts(x) }, "Parts & tuning ", newTag()),
       h("button", { class: "ghost", title: "Copy this paint job so you can paste it on another truck or trailer", onclick: async () => {
         try { await navigator.clipboard.writeText(await invoke("copy_paint", { dir: cur.dir, id: x.id })); toast("Paint copied"); } catch (e) { toast(String(e), true); }
       } }, "Copy paint"),

@@ -3,7 +3,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
-const MODEL_PREFIX: &str = "/def/vehicle/truck/";
+const MODEL_PREFIXES: [&str; 2] = ["/def/vehicle/truck/", "/def/vehicle/bus/"];
 const COPY_TAG: &str = "TSE-TRUCK1:";
 const CLASS_ADDON: &str = "vehicle_addon_accessory";
 const CLASS_CORE: &str = "vehicle_accessory";
@@ -59,7 +59,7 @@ struct SavedSetup {
 
 /// Slot key from a part path: "engine", "chassis", "accessory/f_bumper", "wheel/r_hub", "model"...
 fn slot_of(path: &str) -> (String, bool) {
-    if let Some(rest) = path.strip_prefix(MODEL_PREFIX) {
+    if let Some(rest) = MODEL_PREFIXES.iter().find_map(|p| path.strip_prefix(p)) {
         let mut seg = rest.split('/').skip(1); // skip the model folder
         let first = seg.next().unwrap_or("");
         if first == "data.sii" {
@@ -373,6 +373,12 @@ vehicle_wheel_accessory : _nameless.w{n} {{
             assert!(s.0.unit_by_name(&p).is_some());
         }
         assert_eq!(sii::parse(&s.0.to_text()).unwrap(), s.0);
+    }
+
+    #[test]
+    fn coach_parts_are_read_like_truck_parts() {
+        assert_eq!(slot_of("/def/vehicle/bus/man.lions_24/engine/d26.sii"), ("engine".into(), true));
+        assert_eq!(slot_of("/def/vehicle/bus/man.lions_24/accessory/f_bumper/a.sii").0, "accessory/f_bumper");
     }
 
     #[test]

@@ -4,12 +4,15 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
+- Vehicles: **Refuel everything** fills every tank at once.
+- The **Trucks & trailers** tab is now called **Vehicles**.
+- Vehicles: separate **Buses** filter and section for your coaches and bus mods, with repair, fuel, plates, paint copy and Parts & tuning. Bus mods can also be moved between garages and set as current.
 - Coaches: make your own **coach job** by choosing the start and the stops in order (up to 10, so the game does not crash), the type, departure time and expiry. Distances come from your save, or are estimated from the map. New and not yet checked in the game.
 - Update notices arrive sooner: the program looks every 3 minutes, tries again within seconds if the first look fails or the network comes back, and notes each look in the log.
 - Smoother: the window no longer freezes while a save, the markets or a list is being read, an opened save is kept in memory so tabs open faster, and long truck lists scroll more lightly.
-- New **Coaches** tab: coach experience and skills, passengers and distance, make every passenger happy, discover all bus stops, and the log of your services. Coaches you own show with your trucks, for repair, fuel and plates. New and not yet checked in the game.
+- New **Coaches** tab: coach experience and skills, passengers and distance, make every passenger happy, discover all bus stops, and the log of your services. Coaches you own show under Buses in Vehicles. New and not yet checked in the game.
 - License plates: pick a **text color** and a **plate color** next to the plate text, with a preview. New and not yet checked in the game, so try it on a copy of your save.
-- Trucks & trailers: a search box finds a truck or trailer by its name or license plate.
+- Vehicles: a search box finds a truck or trailer by its name or license plate.
 
 ## 0.9.7 (2026-12-05)
 - **For testers:** Teleport, unlocking dealers and recruitment agencies, and the new freight jobs have not been checked in the game yet. Please try them on a copy of your save and report what happens (Help, then Report a problem).

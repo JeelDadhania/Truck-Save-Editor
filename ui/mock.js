@@ -8,6 +8,8 @@ if (!window.__TAURI__) {
     vehicles: [
       { id: "t1", kind: "truck", name: "Scania R 2016", detail: "", plate: "DU BU 232", current: false, garage: "Duisburg", garage_id: "garage.duisburg", driver: null, fuel: 0.99, odometer: 20926, wheels: 0.4, ...wear(0.18, 0.1, 0.25, 0.3) },
       { id: "t2", kind: "truck", name: "Volvo FH 2024", detail: "", plate: "KS KG 79", current: false, garage: "Berlin", garage_id: "garage.berlin", driver: "Adam F.", fuel: 0.72, odometer: 799, wheels: 0.05, ...wear(0.02, 0, 0, 0.05) },
+      { id: "b1", kind: "truck", bus: true, name: "Bollore Bluebus", detail: "", plate: "KB BS 10", current: false, garage: "Berlin", garage_id: "garage.berlin", driver: null, fuel: 0.6, odometer: 120, wheels: 0, ...wear(0, 0, 0, 0) },
+      { id: "c1", kind: "coach", bus: true, name: "MAN Lions 24", detail: "", plate: "KB MN 24", current: false, garage: null, garage_id: null, driver: null, fuel: 0.4, odometer: 812, wheels: 0.1, ...wear(0.05, 0.1, 0.02, 0) },
       { id: "tr1", kind: "trailer", name: "Krone Dryliner", detail: "Dry freighter, 3 axles", plate: "KS TJ 110", cargo: "Acid", cargo_mass: 18400, cargo_damage: 0.12, current: false, garage: "Duisburg", garage_id: "garage.duisburg", driver: null, fuel: null, odometer: 1112, wheels: 0.1, ...wear(0, 0, 0, 0.22) },
       { id: "tr2", kind: "trailer", name: "Krone Coolliner", detail: "Refrigerated, 3 axles", plate: "DU PU 937", cargo: null, cargo_mass: 0, cargo_damage: 0, current: false, garage: null, driver: null, fuel: null, odometer: 0, wheels: 0, ...wear(0, 0, 0, 0) },
     ],

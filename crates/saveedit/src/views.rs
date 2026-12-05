@@ -439,7 +439,9 @@ impl Save {
 #[derive(Debug, Serialize, Clone)]
 pub struct VehicleInfo {
     pub id: String,
-    pub kind: &'static str, // "truck" | "trailer"
+    pub kind: &'static str, // "truck" | "coach" | "trailer"
+    /// An owned coach, or a bus mod that the game keeps among the trucks.
+    pub bus: bool,
     pub name: String,
     pub detail: String,
     pub plate: String,
@@ -461,6 +463,12 @@ pub struct VehicleInfo {
     pub cargo: Option<String>,
     pub cargo_mass: f32,
     pub odometer: i64,
+}
+
+// ponytail: bus mods are told apart by their model name only; add a word here when one is missed
+fn is_bus_model(key: &str) -> bool {
+    let key = key.to_lowercase();
+    ["bus", "coach", "setra", "neoplan", "marcopolo", "irizar", "vanhool"].iter().any(|w| key.contains(w))
 }
 
 impl Save {
@@ -508,7 +516,9 @@ impl Save {
                 ["assigned_truck", "adopted_truck", "assigned_trailer", "adopted_trailer"].iter().any(|k| d.get(k) == Some(id))
             }).map(|d| names.get(&d.name).cloned().unwrap_or_else(|| d.name.clone()))
         };
-        let name = self.vehicle_key(id).map_or_else(|| if kind == "truck" { "Truck".into() } else { "Trailer".into() }, |k| vehicle_name(&k));
+        let key = self.vehicle_key(id);
+        let bus = kind == "coach" || kind == "truck" && key.as_deref().is_some_and(is_bus_model);
+        let name = key.map_or_else(|| if kind == "truck" { "Truck".into() } else { "Trailer".into() }, |k| vehicle_name(&k));
         let detail = if kind == "trailer" {
             u.get("trailer_definition")
                 .and_then(|d| self.0.unit_by_name(d))
@@ -522,6 +532,7 @@ impl Save {
         Some(VehicleInfo {
             id: id.into(),
             kind,
+            bus,
             name,
             detail,
             plate: plain_plate(&raw_plate),
