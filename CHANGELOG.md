@@ -4,6 +4,7 @@ Notes for each release. The release page on GitHub shows the section for its ver
 When you work on something, add a line under **Unreleased**. `npm run release patch` moves those lines under the new version.
 
 ## Unreleased
+- Trucks & trailers: a search box finds a truck or trailer by its name or license plate.
 
 ## 0.9.7 (2026-12-05)
 - **For testers:** Teleport, unlocking dealers and recruitment agencies, and the new freight jobs have not been checked in the game yet. Please try them on a copy of your save and report what happens (Help, then Report a problem).

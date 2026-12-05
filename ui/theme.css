@@ -500,3 +500,5 @@ button.kind, button.cotile, .citylist .pitem { font-size: 13px !important; font-
 .kinds { align-items: stretch; }
 button.kind { height: 56px; min-height: 56px; margin: 0 !important; width: 100%; }
 button.kind span { color: var(--text); }
+
+.vehfind { width: 260px; flex: none; }

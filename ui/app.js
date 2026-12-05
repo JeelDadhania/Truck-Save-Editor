@@ -395,7 +395,10 @@ const pct = (v) => Math.round(v * 100);
 const WRENCH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>';
 const barTone = (v, good) => { const p = pct(v); return good ? (p < 25 ? "bad" : p < 60 ? "mid" : "ok") : p > 50 ? "bad" : p > 20 ? "mid" : "ok"; };
 
-let vehView = "all", vehSort = "name";
+let vehView = "all", vehSort = "name", vehFind = "";
+// name, trailer type or licence plate; spaces and dashes do not matter, so "gspc160" finds "GSP C160"
+const squash = (s) => String(s || "").toLowerCase().replace(/[\s-]+/g, "");
+const vehMatches = (v, find) => !squash(find) || [v.name, v.detail, v.plate].some((s) => squash(s).includes(squash(find)));
 const wearOf = (v) => Math.max(v.engine, v.transmission, v.cabin, v.chassis, v.wheels, v.cargo_damage || 0);
 
 // Every card registers a sync() so a click can update bars and buttons in place (the bars slide to the new value)
@@ -421,14 +424,37 @@ function trucksTab() {
     repairAllBtn.disabled = !queued && all.every((v) => wearOf(v) < 0.005);
     repairAllBtn.title = repairAllBtn.disabled ? "Nothing is worn" : "";
   };
-  const section = (kind, label) => { const items = list.filter((v) => v.kind === kind); return items.length ? [h("h3", {}, ic(kind === "truck" ? "truck" : "box", 15), label, h("small", { class: "count" }, String(items.length))), h("div", { class: "cards wide" }, items.map(vehicleCard))] : []; };
-  const grid = h("div", {}, ...section("truck", "Trucks"), ...section("trailer", "Trailers"));
+  // cards are built once; searching only shows and hides them, so the search box keeps the cursor
+  const sections = [];
+  const section = (kind, label) => {
+    const items = list.filter((v) => v.kind === kind);
+    if (!items.length) return [];
+    const count = h("small", { class: "count" }), cards = items.map((v) => [v, vehicleCard(v)]);
+    const head = h("h3", {}, ic(kind === "truck" ? "truck" : "box", 15), label, count), box = h("div", { class: "cards wide" }, cards.map(([, el]) => el));
+    sections.push({ cards, count, head, box });
+    return [head, box];
+  };
+  const nothing = h("p", { class: "dim" }, "No truck or trailer matches your search.");
+  const grid = h("div", {}, ...section("truck", "Trucks"), ...section("trailer", "Trailers"), nothing);
+  const applyFind = () => {
+    let total = 0;
+    for (const { cards, count, head, box } of sections) {
+      let shown = 0;
+      for (const [v, el] of cards) { const hit = vehMatches(v, vehFind); el.style.display = hit ? "" : "none"; if (hit) shown++; }
+      head.style.display = box.style.display = shown ? "" : "none";
+      count.textContent = String(shown);
+      total += shown;
+    }
+    nothing.style.display = total ? "none" : "";
+  };
+  const findBox = h("input", { type: "search", class: "search vehfind", placeholder: "Search name or license plate", value: vehFind, oninput: () => { vehFind = findBox.value; applyFind(); } });
+  applyFind();
   syncCards();
   return h("div", {},
     note("Your company's trucks and trailers. Click a wrench or Repair and the bar fills up to show the result. Nothing is final until you press Save changes, and Undo takes it back."),
     h("div", { class: "row" },
       seg([["all", `All (${count("all")})`], ["truck", `Trucks (${count("truck")})`], ["trailer", `Trailers (${count("trailer")})`]], vehView, (k) => { vehView = k; render(); }),
-      sortSel, repairAllBtn),
+      sortSel, findBox, repairAllBtn),
     grid);
 }
 
