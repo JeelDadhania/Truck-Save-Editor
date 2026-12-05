@@ -4447,7 +4447,7 @@ dependencies = [
 
 [[package]]
 name = "truck-save-editor"
-version = "0.9.6"
+version = "0.9.7"
 dependencies = [
  "base64 0.22.1",
  "saveedit",
