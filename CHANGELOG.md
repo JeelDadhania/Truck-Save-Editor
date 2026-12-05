@@ -6,6 +6,7 @@ When you work on something, add a line under **Unreleased**. `npm run release pa
 ## Unreleased
 - Vehicles: **Refuel everything** fills every tank at once.
 - The **Trucks & trailers** tab is now called **Vehicles**.
+- Buses show their maker's logo from your game, or a bus icon when the game has none.
 - Vehicles: separate **Buses** filter and section for your coaches and bus mods, with repair, fuel, plates, paint copy and Parts & tuning. Bus mods can also be moved between garages and set as current.
 - Coaches: make your own **coach job** by choosing the start and the stops in order (up to 10, so the game does not crash), the type, departure time and expiry. Distances come from your save, or are estimated from the map. New and not yet checked in the game.
 - Update notices arrive sooner: the program looks every 3 minutes, tries again within seconds if the first look fails or the network comes back, and notes each look in the log.

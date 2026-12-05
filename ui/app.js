@@ -693,9 +693,12 @@ function vehicleCard(x) {
   };
   cardSyncs.add(sync);
 
+  const logo = trk ? logoTile("brand", truckBrand(x.name), x.name.split(" ")[0]) : brandTile(x.name.split(" ")[0]);
+  // a bus whose maker has no logo in the game shows a bus instead of two letters
+  if (x.bus && !logo.classList.contains("haslogo")) logo.replaceChildren(ic("bus", 18));
   const card = h("div", { class: "card veh vband " + x.kind },
     h("div", { class: "vhead" },
-      h("div", { class: "vtitle" }, trk ? logoTile("brand", truckBrand(x.name), x.name.split(" ")[0]) : brandTile(x.name.split(" ")[0]), h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail))), badgeBox),
+      h("div", { class: "vtitle" }, logo, h("div", {}, h("b", { class: "vname" }, x.name), x.detail && h("small", { class: "block" }, x.detail))), badgeBox),
     h("div", { class: "vbody" },
     h("div", { class: "facts" },
       !coachBus && fact("Stored in", x.garage ? t("{a} garage", cityNm((x.garage_id || "").split(".").pop(), x.garage)) : "Not in a garage", !x.garage),
